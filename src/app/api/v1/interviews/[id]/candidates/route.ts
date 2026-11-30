@@ -55,6 +55,8 @@ export async function GET(
     const videoRecordingUrl = (insights.videoRecordingUrl as string) || null;
     const audioRecordingUrl = (sess?.audioRecordingUrl as string) || null;
     const recordingUrl = videoRecordingUrl || audioRecordingUrl;
+    const reportPdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
+    const directReportUrl = reportPdfUrl || (c.sessionId ? `${APP_BASE}/interviews/${interviewId}/edit/sessions?session=${c.sessionId}` : null);
 
     let status = "invited";
     if (sess) {
@@ -83,6 +85,8 @@ export async function GET(
       durationSeconds: sess?.totalDurationSeconds ?? null,
       completedAt: sess?.completedAt ?? null,
       recordingUrl,
+      reportPdfUrl,
+      reportUrl: directReportUrl,
       createdAt: c.createdAt,
       inviteUrl: c.inviteToken ? `${APP_BASE}/i/invite/${c.inviteToken}` : null,
     };

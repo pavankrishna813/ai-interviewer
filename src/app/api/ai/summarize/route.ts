@@ -4,6 +4,7 @@ import { createLogger } from "@/lib/logger";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
 import { getProvider, listProviders, REPORT_MODEL } from "@/lib/ai/registry";
 import { getAuthUser } from "@/lib/auth";
+import { generateAndUploadReportPdf, type CriteriaEvalItem, type QuestionEvalItem } from "@/lib/report-pdf";
 import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { getOrgMembership, hasProjectAccess } from "@/server/trpc";
@@ -280,11 +281,42 @@ export async function POST(req: Request) {
       .single();
     const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
 
+    const overallScore = getSessionOverallScore(insightsData as SessionScoreInsights);
+
+    // ── Generate and upload Candidate Scorecard PDF to AWS S3 ────────────────
+    let reportPdfUrl: string | null = null;
+    try {
+      reportPdfUrl = await generateAndUploadReportPdf({
+        sessionId,
+        interviewId: interviewSession.interviewId,
+        interviewTitle: interview.title || "AI Interview",
+        candidateName: interviewSession.participantName || "Candidate",
+        candidateEmail: interviewSession.participantEmail || "",
+        completedAt: new Date(),
+        durationSeconds: interviewSession.totalDurationSeconds || null,
+        overallScore,
+        summary: String(parsed.summary ?? ""),
+        themes: (parsed.themes as string[]) ?? [],
+        strengths: (parsed.strengths as string[]) ?? (parsed.keyInsights as string[]) ?? [],
+        improvements: (parsed.areasForImprovement as string[]) ?? [],
+        questionEvaluations: (parsed.questionEvaluations as QuestionEvalItem[]) ?? [],
+        criteriaEvaluations: (parsed.criteriaEvaluations as CriteriaEvalItem[]) ?? [],
+        messages: (textMessages ?? []).map((m: { role?: string; content?: string; timestamp?: string }) => ({
+          role: m.role,
+          content: m.content,
+          timestamp: m.timestamp,
+        })),
+      });
+    } catch (pdfErr) {
+      log.warn("Failed to generate or upload PDF report to S3:", pdfErr);
+    }
+
     const finalInsights = {
       ...currentInsights,
       ...insightsData,
       ...(currentInsights.videoRecordingUrl ? { videoRecordingUrl: currentInsights.videoRecordingUrl } : {}),
       ...(currentInsights.screenshots ? { screenshots: currentInsights.screenshots } : {}),
+      ...(reportPdfUrl ? { reportPdfUrl, reportUrl: reportPdfUrl } : {}),
     };
 
     await supabaseAdmin
@@ -297,7 +329,6 @@ export async function POST(req: Request) {
       })
       .eq("id", sessionId);
 
-    const overallScore = getSessionOverallScore(finalInsights as SessionScoreInsights);
     const videoUrl = (finalInsights.videoRecordingUrl as string) || null;
     const audioUrl = (interviewSession.audioRecordingUrl as string) || null;
 
@@ -316,11 +347,13 @@ export async function POST(req: Request) {
         recordingUrl: videoUrl || audioUrl,
         videoRecordingUrl: videoUrl,
         audioRecordingUrl: audioUrl,
+        reportUrl: reportPdfUrl,
+        reportPdfUrl,
       },
       interview.userId,
     ).catch((err) => log.warn("Webhook dispatch error:", err));
 
-    return NextResponse.json(parsed);
+    return NextResponse.json({ ...parsed, reportPdfUrl });
   } catch (error) {
     log.error("Summary generation error:", error);
     const errorMessage = error instanceof Error ? error.message : "Failed to generate summary";

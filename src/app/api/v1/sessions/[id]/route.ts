@@ -64,6 +64,8 @@ export async function GET(
   const videoRecordingUrl = (insights.videoRecordingUrl as string) || null;
   const audioRecordingUrl = (session.audioRecordingUrl as string) || null;
   const recordingUrl = videoRecordingUrl || audioRecordingUrl;
+  const reportPdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
+  const reportUrl = reportPdfUrl || `https://interview.troven.in/interviews/${interview.id}/edit/sessions?session=${session.id}`;
 
   return Response.json({
     data: {
@@ -80,6 +82,8 @@ export async function GET(
       audioRecordingUrl,
       videoRecordingUrl,
       recordingUrl,
+      reportPdfUrl,
+      reportUrl,
       antiCheatingLog: session.antiCheatingLog,
       createdAt: session.createdAt,
       messages: messages.map((m) => ({
