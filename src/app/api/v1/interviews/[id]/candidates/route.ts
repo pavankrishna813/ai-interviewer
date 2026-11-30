@@ -5,6 +5,7 @@ import {
     validateApiKey,
 } from "@/lib/api-key-auth";
 import { nanoid } from "@/lib/id";
+import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 const APP_BASE = process.env.NEXT_PUBLIC_APP_URL ?? "https://interview.troven.in";
@@ -36,7 +37,7 @@ export async function GET(
   const { data: candidates, error } = await supabaseAdmin
     .from("candidates")
     .select(
-      "id, name, email, phone, notes, inviteToken, sessionId, createdAt",
+      "id, name, email, phone, notes, inviteToken, sessionId, createdAt, session:sessions(id, status, insights, totalDurationSeconds, audioRecordingUrl, completedAt)",
     )
     .eq("interviewId", interviewId)
     .order("createdAt", { ascending: false });
@@ -45,7 +46,49 @@ export async function GET(
     return apiError("INTERNAL_ERROR", error.message, 500);
   }
 
-  return Response.json({ data: candidates ?? [] });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const formattedCandidates = (candidates ?? []).map((c: any) => {
+    const sess = Array.isArray(c.session) ? c.session[0] : c.session;
+    const insights = (sess?.insights as Record<string, unknown>) || {};
+    const rawScore = sess ? getSessionOverallScore(sess.insights as SessionScoreInsights) : null;
+    const score = rawScore !== null ? Math.round(rawScore <= 10 ? rawScore * 10 : rawScore) : null;
+    const videoRecordingUrl = (insights.videoRecordingUrl as string) || null;
+    const audioRecordingUrl = (sess?.audioRecordingUrl as string) || null;
+    const recordingUrl = videoRecordingUrl || audioRecordingUrl;
+
+    let status = "invited";
+    if (sess) {
+      if (sess.status === "COMPLETED") {
+        status = "completed";
+      } else if (sess.status === "IN_PROGRESS") {
+        status = "in_progress";
+      } else {
+        status = sess.status?.toLowerCase() || "invited";
+      }
+    } else if (c.sessionId) {
+      status = "in_progress";
+    }
+
+    return {
+      id: c.id,
+      name: c.name,
+      email: c.email,
+      phone: c.phone,
+      notes: c.notes,
+      inviteToken: c.inviteToken,
+      sessionId: c.sessionId,
+      status,
+      score,
+      rawScore,
+      durationSeconds: sess?.totalDurationSeconds ?? null,
+      completedAt: sess?.completedAt ?? null,
+      recordingUrl,
+      createdAt: c.createdAt,
+      inviteUrl: c.inviteToken ? `${APP_BASE}/i/invite/${c.inviteToken}` : null,
+    };
+  });
+
+  return Response.json({ data: formattedCandidates });
 }
 
 export async function POST(
