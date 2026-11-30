@@ -39,6 +39,12 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    const sessionParam = request.nextUrl.searchParams.get("session");
+    if (request.nextUrl.pathname.includes("/edit/sessions") && sessionParam) {
+      // Seamlessly redirect unauthenticated viewers to the public S3 PDF report
+      return NextResponse.redirect(new URL(`/report/${sessionParam}`, request.url));
+    }
+
     const staleCookies = request.cookies
       .getAll()
       .filter((c) => c.name.startsWith("sb-"));

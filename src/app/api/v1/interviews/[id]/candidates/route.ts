@@ -56,7 +56,7 @@ export async function GET(
     const audioRecordingUrl = (sess?.audioRecordingUrl as string) || null;
     const recordingUrl = videoRecordingUrl || audioRecordingUrl;
     const reportPdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
-    const directReportUrl = reportPdfUrl || (c.sessionId ? `${APP_BASE}/interviews/${interviewId}/edit/sessions?session=${c.sessionId}` : null);
+    const directReportUrl = reportPdfUrl || (c.sessionId ? `${APP_BASE}/report/${c.sessionId}` : null);
 
     let status = "invited";
     if (sess) {

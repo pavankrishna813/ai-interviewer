@@ -65,7 +65,7 @@ export async function GET(
   const audioRecordingUrl = (session.audioRecordingUrl as string) || null;
   const recordingUrl = videoRecordingUrl || audioRecordingUrl;
   const reportPdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
-  const reportUrl = reportPdfUrl || `https://interview.troven.in/interviews/${interview.id}/edit/sessions?session=${session.id}`;
+  const reportUrl = reportPdfUrl || `https://interview.troven.in/report/${session.id}`;
 
   return Response.json({
     data: {
