@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { PreparingScreen } from "@/components/session/preparing-screen";
 
-export const AUTH_STORAGE_KEY_PREFIX = "troven_candidate_auth_";
+const AUTH_STORAGE_KEY_PREFIX = "troven_candidate_auth_";
 
 export default function InvitePage() {
   const params = useParams();
@@ -178,7 +178,7 @@ export default function InvitePage() {
     } catch (err: any) {
       setAuthError(
         err.message ||
-          "Access Denied: The email address entered does not match the candidate registered for this invitation.",
+        "Access Denied: The email address entered does not match the candidate registered for this invitation.",
       );
     } finally {
       setIsSendingOtp(false);
@@ -222,7 +222,7 @@ export default function InvitePage() {
     } catch (err: any) {
       setAuthError(
         err.message ||
-          "Invalid or expired verification code. Please check your email and try again.",
+        "Invalid or expired verification code. Please check your email and try again.",
       );
       setIsVerifyingOtp(false);
     }
