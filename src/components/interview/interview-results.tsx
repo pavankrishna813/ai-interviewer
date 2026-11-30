@@ -411,9 +411,27 @@ function SessionDetail({
       setExportPercent(95);
       await paint();
 
+      const pdfBlob = pdf.output("blob");
+
+      // Concurrently upload this official PDF report directly to AWS S3 in the background
+      if (sessionId) {
+        try {
+          const uploadData = new FormData();
+          uploadData.append("file", pdfBlob, fileName);
+          uploadData.append("sessionId", sessionId);
+          uploadData.append("type", "report");
+          fetch("/api/session/upload", {
+            method: "POST",
+            body: uploadData,
+          }).catch((e) => console.warn("Failed background S3 report upload:", e));
+        } catch (e) {
+          console.warn("Error initiating background report upload:", e);
+        }
+      }
+
       if (fileHandle) {
         const writable = await fileHandle.createWritable();
-        await writable.write(pdf.output("blob"));
+        await writable.write(pdfBlob);
         await writable.close();
       } else {
         pdf.save(fileName);
@@ -808,8 +826,9 @@ function SessionDetail({
               </Card>
             )}
 
-            {/* Full Video Recording — positioned prominently at top */}
+            {/* Full Video Recording — eliminated during PDF export */}
             {(() => {
+              if (pdfCapture) return null;
               const videoUrl =
                 (summary.data?.insights as Record<string, unknown> | null)?.videoRecordingUrl as string | undefined;
               if (!videoUrl) return null;

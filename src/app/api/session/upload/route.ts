@@ -12,13 +12,34 @@ const log = createLogger("api/session/upload");
  */
 async function persistMediaToSession(params: {
   sessionId: string;
-  type: "recording" | "video" | "screenshot";
+  type: "recording" | "video" | "screenshot" | "report";
   url: string;
   path: string;
   filename: string | null;
 }) {
   const { sessionId, type, url, path, filename } = params;
   try {
+    if (type === "report") {
+      const { data: currentSession } = await supabaseAdmin
+        .from("sessions")
+        .select("insights")
+        .eq("id", sessionId)
+        .single();
+      const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
+      const { error } = await supabaseAdmin
+        .from("sessions")
+        .update({
+          insights: {
+            ...currentInsights,
+            reportPdfUrl: url,
+            reportUrl: url,
+          },
+        })
+        .eq("id", sessionId);
+      if (error) log.warn("Failed to persist reportPdfUrl:", error.message);
+      return;
+    }
+
     if (type === "recording") {
       const { error } = await supabaseAdmin
         .from("sessions")
@@ -106,24 +127,30 @@ export async function POST(req: Request) {
       );
     }
 
-    if (type !== "recording" && type !== "screenshot" && type !== "video") {
+    if (type !== "recording" && type !== "screenshot" && type !== "video" && type !== "report") {
       return NextResponse.json(
-        { error: 'type must be "recording", "video", or "screenshot"' },
+        { error: 'type must be "recording", "video", "screenshot", or "report"' },
         { status: 400 },
       );
     }
 
     const defaultExt = type === "screenshot"
       ? "jpg"
+      : type === "report"
+      ? "pdf"
       : type === "video"
       ? (file.type?.includes("mp4") ? "mp4" : "webm")
       : (file.type?.includes("mp4") || file.type?.includes("m4a") ? "m4a" : "webm");
 
-    const storagePath = `${type}s/${sessionId}/${filename || `${Date.now()}.${defaultExt}`}`;
+    const storagePath = type === "report"
+      ? `reports/${sessionId}_report.pdf`
+      : `${type}s/${sessionId}/${filename || `${Date.now()}.${defaultExt}`}`;
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const defaultContentType = type === "screenshot"
       ? "image/jpeg"
+      : type === "report"
+      ? "application/pdf"
       : type === "video"
       ? (file.type?.includes("mp4") ? "video/mp4" : "video/webm")
       : (file.type?.includes("mp4") ? "audio/mp4" : "audio/webm");
