@@ -56,6 +56,7 @@ interface UseVoiceOptions {
   onQuestionChange?: (index: number, total: number) => void;
   onTtsChunk?: (pcmData: ArrayBuffer) => void;
   onInterrupt?: () => void;
+  onMicStream?: (stream: MediaStream) => void;
 }
 
 interface VoiceState {
@@ -156,6 +157,7 @@ export function useVoice({
   onQuestionChange,
   onTtsChunk,
   onInterrupt,
+  onMicStream,
 }: UseVoiceOptions) {
   const [state, setState] = useState<VoiceState>({
     isConnected: false,
@@ -1061,6 +1063,7 @@ export function useVoice({
         },
       });
       mediaStreamRef.current = stream;
+      onMicStream?.(stream);
 
       const AudioCtx =
         window.AudioContext ||

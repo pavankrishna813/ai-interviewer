@@ -98,85 +98,9 @@ export function PreviewWrapper({
   onReady: () => void;
   children: React.ReactNode;
 }) {
-  const tour = useIntervieweeTour();
-  const tourDone = tour?.finished ?? false;
-  const [welcomed, setWelcomed] = useState(false);
-  const showWelcome = !welcomed && !tour?.active && !tourDone;
-
-  const handleStartTour = useCallback(() => {
-    setWelcomed(true);
-    tour?.restart();
-  }, [tour]);
-
-  const handleSkipTour = useCallback(() => {
-    setWelcomed(true);
-    tour?.skip();
-  }, [tour]);
-
   return (
     <div className="relative flex h-screen flex-col bg-background">
       {children}
-
-      {/* Welcome overlay */}
-      {showWelcome && (
-        <div className="absolute inset-0 z-[9997] flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="mx-4 w-full max-w-md overflow-hidden rounded-2xl border border-border/30 bg-white shadow-2xl">
-            <WelcomeIllustration />
-            <div className="space-y-3 px-8 pb-8 pt-2 text-center">
-              <h3 className="text-xl font-bold text-gray-900">Welcome to your interview!</h3>
-              <p className="text-[15px] font-medium text-gray-700">
-                Take a quick tour of the interview interface.
-              </p>
-              <p className="text-sm leading-relaxed text-gray-500">
-                We&apos;ll walk you through the key features — voice controls,
-                transcript, whiteboard, and more — so you know exactly where
-                everything is.
-              </p>
-              <div className="flex items-stretch gap-3 pt-3">
-                <Button
-                  variant="ghost"
-                  size="lg"
-                  className="text-muted-foreground"
-                  onClick={handleSkipTour}
-                >
-                  Skip for now
-                </Button>
-                <Button className="flex-1" size="lg" onClick={handleStartTour}>
-                  Take a quick tour
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Tour complete overlay */}
-      {tourDone && (
-        <div className="absolute inset-0 z-[9997] flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
-          <div className="mx-4 w-full max-w-md space-y-4 rounded-2xl border bg-card p-6 shadow-2xl">
-            <div className="text-center">
-              <h3 className="text-lg font-semibold">You&apos;re all set!</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                You can start the interview now, or restart the tour if you&apos;d like another look.
-              </p>
-            </div>
-            <div className="flex items-stretch gap-3">
-              <Button
-                variant="outline"
-                size="lg"
-                className="gap-2"
-                onClick={() => tour?.restart()}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Restart tour
-              </Button>
-              <Button className="flex-1" size="lg" onClick={onReady}>
-                Start Interview
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1560,60 +1484,8 @@ export function IntervieweeOnboarding({
   }
 
   if (step === "howItWorks") {
-    const mode = voiceEnabled ? "voice" : "chat";
-
-    const mockContext: InterviewContext = {
-      title: interviewTitle,
-      aiName: aiName ?? "AI Interviewer",
-      aiTone: "professional",
-      language: language ?? "en-US",
-      followUpDepth: "medium",
-      questions: Array.from({ length: questionCount }, (_, i) => ({
-        text: `Question ${i + 1}`,
-        type: questionTypes?.[i] ?? "OPEN_ENDED",
-        order: i,
-      })),
-    };
-
-    return (
-      <IntervieweeTourProvider mode={mode}>
-        <PreviewWrapper onReady={handleComplete}>
-          {mode === "voice" ? (
-            <VoiceInterface
-              sessionId="__preview__"
-              interviewId="__preview__"
-              interviewTitle={interviewTitle}
-              aiName={aiName ?? "AI Interviewer"}
-              questionCount={questionCount}
-              interviewContext={mockContext}
-              durationMinutes={timeLimitMinutes ?? undefined}
-              chatEnabled={chatEnabled}
-              onComplete={() => { }}
-              preview
-            />
-          ) : (
-            <ChatInterface
-              sessionId="__preview__"
-              interview={{
-                id: "__preview__",
-                title: interviewTitle,
-                aiName: aiName ?? "AI Interviewer",
-                mode: "CHAT",
-                questions: mockContext.questions.map((q, i) => ({
-                  id: `preview-q-${i}`,
-                  text: q.text,
-                  type: q.type,
-                })),
-              }}
-              durationMinutes={timeLimitMinutes ?? undefined}
-              onComplete={() => { }}
-              preview
-            />
-          )}
-        </PreviewWrapper>
-        <IntervieweeTourOverlay />
-      </IntervieweeTourProvider>
-    );
+    handleComplete();
+    return <PreparingScreen />;
   }
 
   return (
@@ -1629,8 +1501,8 @@ export function IntervieweeOnboarding({
           <Button variant="outline" onClick={() => setStep("info")}>
             Back
           </Button>
-          <Button disabled={!allChecksDone} onClick={() => setStep("howItWorks")}>
-            Next
+          <Button disabled={!allChecksDone} onClick={handleComplete}>
+            Start Interview
           </Button>
         </div>
         <p className="text-center text-xs text-muted-foreground">

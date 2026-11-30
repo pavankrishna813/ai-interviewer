@@ -264,7 +264,7 @@ function SessionDetail({
       });
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
-        throw new Error(errBody.error || "Failed to generate summary");
+        throw new Error(errBody.error || `Server error (${res.status})`);
       }
       await summary.refetch();
     } catch (err) {

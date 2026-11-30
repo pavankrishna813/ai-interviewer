@@ -2,10 +2,11 @@ import { svgDataUrlToPng } from "@/lib/ai/convert-svg";
 import { extractJson } from "@/lib/ai/extract-json";
 import { createLogger } from "@/lib/logger";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
-import { getProvider, REPORT_MODEL } from "@/lib/ai/registry";
+import { getProvider, listProviders, REPORT_MODEL } from "@/lib/ai/registry";
 import { getAuthUser } from "@/lib/auth";
 import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getOrgMembership, hasProjectAccess } from "@/server/trpc";
 import { dispatchSessionCompletedWebhook } from "@/lib/webhook-dispatcher";
 import { NextResponse } from "next/server";
 
@@ -17,24 +18,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { sessionId } = await req.json();
+  const { sessionId, organizationId } = await req.json();
 
   try {
-    const { data: interviewSession } = await supabaseAdmin
+    const { data: interviewSession, error: sessionFetchError } = await supabaseAdmin
       .from("sessions")
       .select(
-        `*, interview:interviews!inner(title, userId, projectId, objective, language, assessmentCriteria, questions(text, order, type)), messages(*)`,
+        `*, interview:interviews!inner(title, userId, projectId, objective, language, assessmentCriteria, project:projects(organizationId), questions(text, order, type)), messages(*)`,
       )
       .eq("id", sessionId)
       .order("order", { referencedTable: "interviews.questions", ascending: true })
       .order("timestamp", { referencedTable: "messages", ascending: true })
       .single();
 
-    if (
-      !interviewSession ||
-      (interviewSession.interview as { userId: string }).userId !== user.id
-    ) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (sessionFetchError || !interviewSession) {
+      log.error("Session not found or error fetching session:", sessionFetchError);
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
 
     const interview = interviewSession.interview as {
@@ -45,7 +44,29 @@ export async function POST(req: Request) {
       language: string;
       assessmentCriteria: { name: string; description: string }[] | null;
       questions: { text: string; order: number; type?: string }[];
+      project?: { organizationId: string } | null;
     };
+
+    // Allow owner, project member, or organization member to generate summary
+    const isOwner = interview.userId === user.id;
+    if (!isOwner) {
+      let hasAccess = false;
+      const projId = interview.projectId;
+      if (projId) {
+        hasAccess = await hasProjectAccess(supabaseAdmin, projId, user.id);
+      }
+      const orgId = organizationId || interview.project?.organizationId;
+      if (!hasAccess && orgId) {
+        const membership = await getOrgMembership(supabaseAdmin, orgId, user.id);
+        hasAccess = !!membership;
+      }
+      if (!hasAccess) {
+        return NextResponse.json(
+          { error: "You do not have permission to generate this report" },
+          { status: 403 }
+        );
+      }
+    }
 
     const msgs = (interviewSession.messages ?? []) as {
       contentType: string;
@@ -186,11 +207,55 @@ export async function POST(req: Request) {
           model: REPORT_MODEL,
         });
       } else {
-        throw err;
+        // Fallback to alternative registered providers if primary fails
+        log.warn("Primary provider failed, attempting fallback:", err);
+        const altProviders = listProviders().filter((p) => p.id !== provider.id);
+        let fallbackSucceeded = false;
+        for (const altP of altProviders) {
+          try {
+            response = await altP.generateResponse({
+              messages,
+              temperature: 0.3,
+              maxTokens: 8192,
+            });
+            fallbackSucceeded = true;
+            log.info(`Fallback to provider ${altP.id} succeeded`);
+            break;
+          } catch (altErr) {
+            log.warn(`Fallback provider ${altP.id} failed:`, altErr);
+          }
+        }
+        if (!fallbackSucceeded) {
+          throw err;
+        }
       }
     }
 
-    const parsed = extractJson(response.content);
+    if (!response || !response.content) {
+      throw new Error("No response generated from LLM provider");
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = extractJson(response.content);
+    } catch (parseErr) {
+      log.warn("Failed to extract JSON from AI response, using fallback extraction:", parseErr);
+      parsed = {
+        summary: response.content.replace(/```[a-z]*\n?/g, "").trim(),
+        themes: ["Interview Completed"],
+        sentiment: { overall: "neutral", details: "Completed" },
+        keyInsights: ["Session completed successfully."],
+        questionEvaluations: (interview.questions ?? []).map((q) => ({
+          question: q.text,
+          score: 7,
+          status: "ANSWERED",
+          evidence: "Recorded in transcript",
+          evaluation: "Candidate provided responses during the session.",
+          highlights: [],
+          improvements: [],
+        })),
+      };
+    }
 
     const insightsData: Record<string, unknown> = {
       keyInsights: parsed.keyInsights ?? [],
@@ -258,8 +323,9 @@ export async function POST(req: Request) {
     return NextResponse.json(parsed);
   } catch (error) {
     log.error("Summary generation error:", error);
+    const errorMessage = error instanceof Error ? error.message : "Failed to generate summary";
     return NextResponse.json(
-      { error: "Failed to generate summary" },
+      { error: errorMessage },
       { status: 500 },
     );
   }

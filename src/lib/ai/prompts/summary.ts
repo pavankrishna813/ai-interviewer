@@ -208,5 +208,13 @@ Provide a structured analysis as VALID JSON ONLY (use only standard ASCII double
     }
   }
 
+  // Ensure there is ALWAYS at least one user message so all LLM providers (OpenAI, Moonshot Kimi, MiniMax, Azure) accept the conversation
+  if (result.length === 1) {
+    result.push({
+      role: "user",
+      content: "Please analyze the interview transcript above and generate the complete evaluation JSON according to all the instructions.",
+    });
+  }
+
   return result;
 }

@@ -712,6 +712,7 @@ export function VoiceInterface({
     onError: handleError,
     onTtsChunk: videoMode ? recording.addTtsChunk : undefined,
     onInterrupt: videoMode ? recording.cancelTts : undefined,
+    onMicStream: videoMode ? recording.attachMicStream : undefined,
   });
 
   const handleCodeRun = useCallback(
@@ -860,14 +861,14 @@ export function VoiceInterface({
     return () => clearTimeout(timer);
   }, [videoMode, voice.isConnected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Attach mic stream to recording whenever it becomes available
+  // Attach mic stream to recording whenever it becomes available or recording starts
   useEffect(() => {
-    if (!videoMode || !voice.isListening) return;
+    if (!videoMode) return;
     const micStream = voice.mediaStreamRef.current;
-    if (micStream) {
+    if (micStream && micStream.active && micStream.getAudioTracks().some((t) => t.readyState === "live")) {
       recording.attachMicStream(micStream);
     }
-  }, [videoMode, voice.isListening]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [videoMode, voice.isListening, voice.isConnected, recording.isRecording]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Countdown timer (starts when voice connects) ────────────────
   useEffect(() => {

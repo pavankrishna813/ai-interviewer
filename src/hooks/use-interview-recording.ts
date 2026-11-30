@@ -115,6 +115,7 @@ export function useInterviewRecording({
   const mixCtxRef = useRef<AudioContext | null>(null);
   const mixDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const pendingMicStreamRef = useRef<MediaStream | null>(null);
   const screenshotTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const screenshotsRef = useRef<ScreenshotEntry[]>([]);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -190,8 +191,12 @@ export function useInterviewRecording({
 
   /** Pipe a mic MediaStream into the recording mixer. */
   const attachMicStream = useCallback((micStream: MediaStream) => {
+    pendingMicStreamRef.current = micStream;
     const ctx = mixCtxRef.current;
-    if (!ctx || !mixDestRef.current) return;
+    if (!ctx || !mixDestRef.current) {
+      log.info("Recording mixer not ready yet, cached micStream for auto-attach");
+      return;
+    }
 
     // Disconnect previous mic source if any
     try { micSourceRef.current?.disconnect(); } catch { /* noop */ }
@@ -201,7 +206,10 @@ export function useInterviewRecording({
         ctx.resume().catch(() => {});
       }
       const source = ctx.createMediaStreamSource(micStream);
-      source.connect(mixDestRef.current);
+      const micGain = ctx.createGain();
+      micGain.gain.value = 1.0;
+      source.connect(micGain);
+      micGain.connect(mixDestRef.current);
       micSourceRef.current = source;
       log.info("Mic stream connected to recording mixer");
     } catch (err) {
@@ -336,10 +344,45 @@ export function useInterviewRecording({
       ttsPlayTimeRef.current = 0;
       recordingStartTimeRef.current = Date.now();
 
-      // 1. Acquire camera + screen FIRST so video hardware is active and buffered
+      // 1. Immediately create mixing AudioContext and destination (0ms, synchronous)
+      // so any mic stream and TTS chunks are captured from timestamp 0 without waiting for camera hardware
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        try {
+          await ctx.resume();
+        } catch (e) {
+          log.warn("AudioContext resume failed:", e);
+        }
+      }
+      mixCtxRef.current = ctx;
+      const dest = ctx.createMediaStreamDestination();
+      mixDestRef.current = dest;
+
+      // Attach micStream immediately if already provided or cached in pendingMicStreamRef
+      const initialMicStream = micStream || pendingMicStreamRef.current;
+      if (initialMicStream && initialMicStream.active && initialMicStream.getAudioTracks().length > 0) {
+        attachMicStream(initialMicStream);
+      }
+
+      // Keep WebAudio clock generating continuous frames from timestamp 0.000s
+      // by attaching an inaudible carrier:
+      try {
+        const osc = ctx.createOscillator();
+        const silentGain = ctx.createGain();
+        silentGain.gain.value = 0.00001; // virtually silent, guarantees constant audio packet flow
+        osc.connect(silentGain);
+        silentGain.connect(dest);
+        osc.start();
+        audioClockCarrierRef.current = { osc, gain: silentGain };
+      } catch (oscErr) {
+        log.warn("Failed to start audio clock carrier:", oscErr);
+      }
+
+      // 2. Acquire camera + screen so video hardware is active and buffered
       await acquireStreams();
 
-      // 2. Set up hidden video elements for screenshot capture
+      // 3. Set up hidden video elements for screenshot capture
       if (!cameraVideoRef.current) {
         const v = document.createElement("video");
         v.muted = true;
@@ -366,39 +409,6 @@ export function useInterviewRecording({
       };
       bindStream(cameraVideoRef.current!, cameraStreamRef.current);
       bindStream(screenVideoRef.current!, screenStreamRef.current);
-
-      // 3. Create mixing AudioContext and destination in lockstep with video
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = new AudioCtx();
-      if (ctx.state === "suspended") {
-        try {
-          await ctx.resume();
-        } catch (e) {
-          log.warn("AudioContext resume failed:", e);
-        }
-      }
-      mixCtxRef.current = ctx;
-      const dest = ctx.createMediaStreamDestination();
-      mixDestRef.current = dest;
-
-      // 4. Attach micStream immediately to the mixer
-      if (micStream && micStream.getAudioTracks().length > 0) {
-        attachMicStream(micStream);
-      }
-
-      // 5. Keep WebAudio clock generating continuous frames from timestamp 0.000s
-      // by attaching an inaudible carrier:
-      try {
-        const osc = ctx.createOscillator();
-        const silentGain = ctx.createGain();
-        silentGain.gain.value = 0.00001; // virtually silent, guarantees constant audio packet flow
-        osc.connect(silentGain);
-        silentGain.connect(dest);
-        osc.start();
-        audioClockCarrierRef.current = { osc, gain: silentGain };
-      } catch (oscErr) {
-        log.warn("Failed to start audio clock carrier:", oscErr);
-      }
 
       // 6. Start MediaRecorder (audio) and VideoRecorder in lockstep at the same timestamp
       chunksRef.current = [];
