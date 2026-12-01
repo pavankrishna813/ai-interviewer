@@ -340,7 +340,8 @@ export function generateReportPdfBuffer(data: ReportData): Buffer {
     y += 8;
 
     messages.forEach((msg) => {
-      const isCandidate = msg.role === "user" || msg.role === "candidate";
+      const roleLower = (msg.role || "").toLowerCase();
+      const isCandidate = roleLower === "user" || roleLower === "candidate";
       const speaker = isCandidate ? (data.candidateName || "Candidate") : "AI Interviewer";
       const text = msg.content || "";
       if (!text.trim()) return;

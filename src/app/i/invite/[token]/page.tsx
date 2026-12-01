@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { trpc } from "@/lib/trpc/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,6 @@ const AUTH_STORAGE_KEY_PREFIX = "troven_candidate_auth_";
 
 export default function InvitePage() {
   const params = useParams();
-  const searchParams = useSearchParams();
   const token = params.token as string;
   const router = useRouter();
 
@@ -79,14 +78,6 @@ export default function InvitePage() {
     }, 1000);
     return () => clearInterval(timer);
   }, [resendCountdown]);
-
-  // Prefill email if provided in query params
-  useEffect(() => {
-    const queryEmail = searchParams.get("email")?.trim().toLowerCase();
-    if (queryEmail && !emailInput) {
-      setEmailInput(queryEmail);
-    }
-  }, [searchParams, emailInput]);
 
   // Check existing session authorization (sessionStorage or if candidate has no registered email)
   useEffect(() => {
