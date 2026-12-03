@@ -1,7 +1,16 @@
+import { assertInviteScheduleWindowOpen } from "@/lib/invite-schedule";
 import { createLogger } from "@/lib/logger";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { filterAccessibleProjectIds, hasProjectAccess, protectedProcedure, publicProcedure, router } from "../trpc";
+import {
+  filterAccessibleProjectIds,
+  getAccessibleOrganizationIds,
+  getOrgMembership,
+  hasProjectAccess,
+  protectedProcedure,
+  publicProcedure,
+  router,
+} from "../trpc";
 
 const log = createLogger("router/session");
 
@@ -96,12 +105,11 @@ export const sessionRouter = router({
       }
 
       const project = interviewAccess.project as unknown as { organizationId: string };
-      const { data: membership } = await ctx.supabase
-        .from("organization_members")
-        .select("role")
-        .eq("workspaceId", project.organizationId)
-        .eq("userId", ctx.user.id)
-        .single();
+      const membership = await getOrgMembership(
+        ctx.supabase,
+        project.organizationId,
+        ctx.user.id,
+      );
 
       if (!membership) {
         throw new TRPCError({
@@ -201,7 +209,7 @@ export const sessionRouter = router({
         }
       }
 
-      // If session already exists, return it
+      // If session already exists, return it if completed; otherwise enforce active schedule window
       if (candidate.sessionId) {
         const { data: existingSession } = await ctx.supabase
           .from("sessions")
@@ -210,9 +218,14 @@ export const sessionRouter = router({
           .single();
 
         if (existingSession) {
+          if (existingSession.status !== "COMPLETED") {
+            assertInviteScheduleWindowOpen(candidate.notes);
+          }
           return { sessionId: existingSession.id, interview, isExisting: true };
         }
       }
+
+      assertInviteScheduleWindowOpen(candidate.notes);
 
       // Sort questions
       const questions = (interview.questions ?? []) as { id: string; order: number }[];
@@ -607,15 +620,8 @@ export const sessionRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
-      // Get interviews accessible via org membership
-      const { data: memberships } = await ctx.supabase
-        .from("organization_members")
-        .select("workspaceId")
-        .eq("userId", ctx.user.id);
-
-      const orgIds = (memberships ?? []).map(
-        (m: { workspaceId: string }) => m.workspaceId,
-      );
+      // Get interviews accessible via org membership (or Super Admin)
+      const orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
       if (orgIds.length === 0) return { sessions: [] };
 
       const { data: projects } = await ctx.supabase
@@ -683,12 +689,11 @@ export const sessionRouter = router({
       }
 
       const project = interview.project as unknown as { organizationId: string };
-      const { data: membership } = await ctx.supabase
-        .from("organization_members")
-        .select("role")
-        .eq("workspaceId", project.organizationId)
-        .eq("userId", ctx.user.id)
-        .single();
+      const membership = await getOrgMembership(
+        ctx.supabase,
+        project.organizationId,
+        ctx.user.id,
+      );
 
       if (!membership) {
         throw new TRPCError({ code: "FORBIDDEN", message: "You are not a member of this organization" });
@@ -810,12 +815,11 @@ export const sessionRouter = router({
           if (!orgId) {
             throw new TRPCError({ code: "NOT_FOUND" });
           }
-          const { data: membership } = await ctx.supabase
-            .from("organization_members")
-            .select("role")
-            .eq("workspaceId", orgId)
-            .eq("userId", ctx.user.id)
-            .single();
+          const membership = await getOrgMembership(
+            ctx.supabase,
+            orgId,
+            ctx.user.id,
+          );
 
           if (!membership) {
             throw new TRPCError({

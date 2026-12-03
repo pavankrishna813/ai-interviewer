@@ -48,6 +48,13 @@ export default function InviteSessionPage() {
     if (candidate.data) {
       const cData = candidate.data as any;
       const session = cData.session;
+      if (
+        (cData.accessState === "NOT_STARTED" || cData.accessState === "EXPIRED") &&
+        session?.status !== "COMPLETED"
+      ) {
+        router.replace(`/i/invite/${token}`);
+        return;
+      }
       if (!session) {
         router.replace(`/i/invite/${token}`);
         return;

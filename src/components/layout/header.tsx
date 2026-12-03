@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useState } from "react";
 import { useOrg } from "@/components/org-provider";
 import { useProject } from "@/components/project-provider";
+import { useSuperAdmin } from "@/hooks/use-super-admin";
 import { useTourSafe } from "@/components/tour/tour-provider";
 import { TourChecklist } from "@/components/tour/tour-checklist";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ function InterviewBreadcrumbLabel({ id }: { id: string }) {
 
 function OrgSwitcher() {
   const { orgs, currentOrg, setCurrentOrg } = useOrg();
+  const { isSuperAdmin } = useSuperAdmin();
   const router = useRouter();
   const { t } = useAppLocale();
 
@@ -76,13 +78,17 @@ function OrgSwitcher() {
             </Link>
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/org/new" className="flex items-center gap-2">
-            <Plus className="h-4 w-4" />
-            {t("header.newOrganization")}
-          </Link>
-        </DropdownMenuItem>
+        {isSuperAdmin && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href="/org/new" className="flex items-center gap-2">
+                <Plus className="h-4 w-4" />
+                {t("header.newOrganization")}
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -172,6 +178,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
     questions: t("header.questions"),
     account: t("header.accountSettings"),
     usage: t("header.usage"),
+    "user-management": t("header.userManagement"),
   };
   const ORG_SEGMENT_LABELS: Record<string, string> = {
     settings: t("header.organizationSettings"),
@@ -181,10 +188,11 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
 
   const segments = pathname.split("/").filter(Boolean);
 
-  // Org-level pages: /organizations, /org/settings, /org/members, /org/new, /usage
+  // Org-level pages: /organizations, /org/settings, /org/members, /org/new, /user-management, /usage
   const isOrgLevelPage =
     segments[0] === "organizations" ||
     segments[0] === "org" ||
+    segments[0] === "user-management" ||
     segments[0] === "usage";
 
   const breadcrumbs: { label: React.ReactNode; href: string }[] = [];
@@ -205,7 +213,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
           href,
         });
       }
-    } else if (segments[0] === "usage") {
+    } else if (segments[0] === "usage" || segments[0] === "user-management") {
       breadcrumbs.push({
         label: SEGMENT_LABELS[segments[0]] ?? segments[0],
         href: `/${segments[0]}`,

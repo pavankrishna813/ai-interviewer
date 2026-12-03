@@ -5,6 +5,7 @@ import {
     validateApiKey,
 } from "@/lib/api-key-auth";
 import { nanoid } from "@/lib/id";
+import { evaluateInviteSchedule, mergeScheduleIntoNotes } from "@/lib/invite-schedule";
 import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
@@ -15,6 +16,8 @@ type CandidateInput = {
   email?: unknown;
   phone?: unknown;
   notes?: unknown;
+  scheduledAt?: unknown;
+  expiresAt?: unknown;
 };
 
 function normalizeCandidateInput(raw: unknown): CandidateInput | null {
@@ -71,6 +74,8 @@ export async function GET(
       status = "in_progress";
     }
 
+    const schedule = evaluateInviteSchedule(c.notes);
+
     return {
       id: c.id,
       name: c.name,
@@ -88,6 +93,9 @@ export async function GET(
       reportPdfUrl,
       reportUrl: directReportUrl,
       createdAt: c.createdAt,
+      scheduledAt: schedule.scheduledStartUtc,
+      expiresAt: schedule.scheduledEndUtc,
+      accessState: status === "completed" ? "COMPLETED" : schedule.accessState,
       inviteUrl: c.inviteToken ? `${APP_BASE}/i/invite/${c.inviteToken}` : null,
     };
   });
@@ -141,14 +149,17 @@ export async function POST(
       typeof c.name === "string" ? c.name.trim() : "";
     const emailRaw = typeof c.email === "string" ? c.email.trim().toLowerCase() : "";
     const phone = typeof c.phone === "string" ? c.phone.trim() || null : null;
-    const notes = typeof c.notes === "string" ? c.notes.trim() || null : null;
+    const merged = mergeScheduleIntoNotes(c.notes, c.scheduledAt, c.expiresAt);
+    if (merged.error) {
+      return apiError("BAD_REQUEST", merged.error, 400);
+    }
 
     rows.push({
       interviewId,
       name,
       email: emailRaw || null,
       phone,
-      notes,
+      notes: merged.notes,
       inviteToken: nanoid(12),
     });
   }

@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { router, protectedProcedure } from "../trpc";
+import { TRPCError } from "@trpc/server";
+import {
+  getAccessibleOrganizationIds,
+  getOrgMembership,
+  hasProjectAccess,
+  protectedProcedure,
+  router,
+} from "../trpc";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
 const periodEnum = z.enum([
@@ -25,14 +32,18 @@ function toLocalDate(iso: string, tzOffset = 0): string {
 }
 
 async function resolveOrgId(userId: string, orgId?: string) {
-  if (orgId) return orgId;
-  const { data } = await supabaseAdmin
-    .from("organization_members")
-    .select("workspaceId")
-    .eq("userId", userId)
-    .limit(1)
-    .single();
-  return data?.workspaceId ?? undefined;
+  if (orgId) {
+    const membership = await getOrgMembership(supabaseAdmin, orgId, userId);
+    if (!membership) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "You are not a member of this organization",
+      });
+    }
+    return orgId;
+  }
+  const orgIds = await getAccessibleOrganizationIds(supabaseAdmin, userId);
+  return orgIds[0] ?? undefined;
 }
 
 function resolveCalendarPeriod(period: Period | undefined): { start: Date; end: Date } {
@@ -63,8 +74,18 @@ function resolveCalendarPeriod(period: Period | undefined): { start: Date; end: 
   }
 }
 
-async function getProjectIds(orgId: string, projectId?: string): Promise<string[]> {
-  if (projectId) return [projectId];
+async function getProjectIds(
+  orgId: string,
+  userId: string,
+  projectId?: string,
+): Promise<string[]> {
+  if (projectId) {
+    const ok = await hasProjectAccess(supabaseAdmin, projectId, userId);
+    if (!ok) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "You do not have access to this project" });
+    }
+    return [projectId];
+  }
   const { data } = await supabaseAdmin
     .from("projects")
     .select("id")
@@ -93,7 +114,7 @@ export const usageRouter = router({
       // --- Templates ---
       let templatesUsed = 0;
       if (orgId) {
-        const pIds = await getProjectIds(orgId, input.projectId);
+        const pIds = await getProjectIds(orgId, userId, input.projectId);
         if (pIds.length > 0) {
           const { count } = await supabaseAdmin
             .from("interviews")
@@ -108,7 +129,7 @@ export const usageRouter = router({
       // --- Session Time ---
       let sessionSecondsUsed = 0;
       if (orgId) {
-        const pIds = await getProjectIds(orgId, input.projectId);
+        const pIds = await getProjectIds(orgId, userId, input.projectId);
         const iIds = await getInterviewIds(pIds);
         if (iIds.length > 0) {
           const { data: sessions } = await supabaseAdmin
@@ -147,7 +168,7 @@ export const usageRouter = router({
       // Sessions per day (duration)
       const sessionsByDay: Record<string, number> = {};
       if (orgId) {
-        const pIds = await getProjectIds(orgId, input.projectId);
+        const pIds = await getProjectIds(orgId, userId, input.projectId);
         const iIds = await getInterviewIds(pIds);
         if (iIds.length > 0) {
           const { data: allSessions } = await supabaseAdmin
@@ -166,7 +187,7 @@ export const usageRouter = router({
       // Templates created per day
       const templatesByDay: Record<string, number> = {};
       if (orgId) {
-        const pIds = await getProjectIds(orgId, input.projectId);
+        const pIds = await getProjectIds(orgId, userId, input.projectId);
         if (pIds.length > 0) {
           const { data: allInterviews } = await supabaseAdmin
             .from("interviews")
@@ -219,7 +240,7 @@ export const usageRouter = router({
 
       const range = resolveCalendarPeriod(input.period);
 
-      const pIds = await getProjectIds(orgId, input.projectId);
+      const pIds = await getProjectIds(orgId, userId, input.projectId);
       const iIds = await getInterviewIds(pIds);
       if (iIds.length === 0) return [];
 
@@ -263,7 +284,7 @@ export const usageRouter = router({
 
       const range = resolveCalendarPeriod(input.period);
 
-      const pIds = await getProjectIds(orgId, input.projectId);
+      const pIds = await getProjectIds(orgId, userId, input.projectId);
       if (pIds.length === 0) return [];
 
       const { data: projects } = await supabaseAdmin

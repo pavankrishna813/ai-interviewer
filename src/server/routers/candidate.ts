@@ -1,8 +1,9 @@
 import { nanoid } from "@/lib/id";
+import { assertInviteScheduleWindowOpen, evaluateInviteSchedule } from "@/lib/invite-schedule";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
-    assertMinRole, filterAccessibleProjectIds,
+    assertMinRole, filterAccessibleProjectIds, getAccessibleOrganizationIds,
     getEffectiveProjectRole, getOrgMembership, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole
 } from "../trpc";
 const candidateFields = z.object({
@@ -399,15 +400,8 @@ export const candidateRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
-      // Get org IDs for the user
-      const { data: memberships } = await ctx.supabase
-        .from("organization_members")
-        .select("workspaceId")
-        .eq("userId", ctx.user.id);
-
-      let orgIds = (memberships ?? []).map(
-        (m: { workspaceId: string }) => m.workspaceId,
-      );
+      // Get org IDs accessible to the user
+      let orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
 
       if (input.organizationId) {
         if (!orgIds.includes(input.organizationId)) {
@@ -535,14 +529,26 @@ export const candidateRouter = router({
       }
 
       const orgInfo = interview.project?.organization;
+      const schedule = evaluateInviteSchedule(candidate.notes);
+      const safeInterview = schedule.scheduleAllowed
+        ? interview
+        : { ...interview, questions: [] };
 
       return {
         ...candidate,
+        interview: safeInterview,
         email: isAuthorized ? candidate.email : null,
         maskedEmail: maskEmail(candidate.email),
         hasRegisteredEmail: Boolean(candidate.email),
         isAuthorized,
         organizationName: orgInfo?.name || "Troven",
+        hasSchedule: schedule.hasSchedule,
+        accessState: candidate.session?.status === "COMPLETED" ? "COMPLETED" : schedule.accessState,
+        scheduleAllowed: schedule.scheduleAllowed,
+        scheduledStartUtc: schedule.scheduledStartUtc,
+        scheduledEndUtc: schedule.scheduledEndUtc,
+        secondsUntilStart: schedule.secondsUntilStart,
+        secondsRemaining: schedule.secondsRemaining,
       };
     }),
 
@@ -556,7 +562,7 @@ export const candidateRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { data: candidate } = await ctx.supabase
         .from("candidates")
-        .select("id, name, email, interview:interviews(title)")
+        .select("id, name, email, notes, interview:interviews(title)")
         .eq("inviteToken", input.token)
         .single();
 
@@ -566,6 +572,8 @@ export const candidateRouter = router({
           message: "Invalid invite link",
         });
       }
+
+      assertInviteScheduleWindowOpen(candidate.notes);
 
       if (!candidate.email) {
         return { success: true, authorized: true, candidateName: candidate.name, hasEmail: false };
@@ -621,7 +629,7 @@ export const candidateRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { data: candidate } = await ctx.supabase
         .from("candidates")
-        .select("id, name, email")
+        .select("id, name, email, notes")
         .eq("inviteToken", input.token)
         .single();
 
@@ -631,6 +639,8 @@ export const candidateRouter = router({
           message: "Invalid invite link",
         });
       }
+
+      assertInviteScheduleWindowOpen(candidate.notes);
 
       if (!candidate.email) {
         return { authorized: true, candidateName: candidate.name, email: null };
@@ -692,7 +702,7 @@ export const candidateRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { data: candidate } = await ctx.supabase
         .from("candidates")
-        .select("id, name, email")
+        .select("id, name, email, notes")
         .eq("inviteToken", input.token)
         .single();
 
@@ -702,6 +712,8 @@ export const candidateRouter = router({
           message: "Invalid invite link",
         });
       }
+
+      assertInviteScheduleWindowOpen(candidate.notes);
 
       if (!candidate.email) {
         return { authorized: true, candidateName: candidate.name };

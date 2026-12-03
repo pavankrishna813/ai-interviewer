@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { router, protectedProcedure } from "../trpc";
+import { router, superAdminProcedure } from "../trpc";
 import { nanoid } from "@/lib/id";
 import { TRPCError } from "@trpc/server";
 
 export const apiKeyRouter = router({
-  list: protectedProcedure.query(async ({ ctx }) => {
+  list: superAdminProcedure.query(async ({ ctx }) => {
     const { data } = await ctx.supabase
       .from("api_keys")
       .select("id, name, key, isActive, lastUsedAt, expiresAt, createdAt")
@@ -13,7 +13,7 @@ export const apiKeyRouter = router({
     return data ?? [];
   }),
 
-  create: protectedProcedure
+  create: superAdminProcedure
     .input(
       z.object({
         name: z.string().min(1),
@@ -38,7 +38,7 @@ export const apiKeyRouter = router({
       return apiKey;
     }),
 
-  revoke: protectedProcedure
+  revoke: superAdminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       const { data: existing } = await ctx.supabase
@@ -60,7 +60,7 @@ export const apiKeyRouter = router({
       return { success: true };
     }),
 
-  delete: protectedProcedure
+  delete: superAdminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       await ctx.supabase

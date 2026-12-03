@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   assertMinRole,
   filterAccessibleProjectIds,
+  getAccessibleOrganizationIds,
   getEffectiveProjectRole,
   getOrgMembership,
   hasProjectAccess,
@@ -188,14 +189,7 @@ export const interviewRouter = router({
           return { interviews: [], nextCursor: undefined };
         query = query.in("projectId", accessibleProjIds);
       } else {
-        const { data: memberships } = await ctx.supabase
-          .from("organization_members")
-          .select("workspaceId")
-          .eq("userId", ctx.user.id);
-
-        const orgIds = (memberships ?? []).map(
-          (m: { workspaceId: string }) => m.workspaceId,
-        );
+        const orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
         if (orgIds.length === 0)
           return { interviews: [], nextCursor: undefined };
 
@@ -342,15 +336,11 @@ export const interviewRouter = router({
       let projectId = input.projectId;
 
       if (!projectId) {
-        // Auto-resolve: pick the user's first org's first project
-        const { data: membership } = await ctx.supabase
-          .from("organization_members")
-          .select("workspaceId")
-          .eq("userId", ctx.user.id)
-          .limit(1)
-          .single();
+        // Auto-resolve: pick the first accessible org's first project
+        const orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
+        const firstOrgId = orgIds[0];
 
-        if (!membership) {
+        if (!firstOrgId) {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "No organization found",
@@ -360,7 +350,7 @@ export const interviewRouter = router({
         const { data: defaultProject } = await ctx.supabase
           .from("projects")
           .select("id")
-          .eq("organizationId", membership.workspaceId)
+          .eq("organizationId", firstOrgId)
           .order("createdAt", { ascending: true })
           .limit(1)
           .single();
@@ -850,15 +840,8 @@ export const interviewRouter = router({
         .optional(),
     )
     .query(async ({ ctx, input }) => {
-      // Get all org IDs for the user
-      const { data: memberships } = await ctx.supabase
-        .from("organization_members")
-        .select("workspaceId")
-        .eq("userId", ctx.user.id);
-
-      let orgIds = (memberships ?? []).map(
-        (m: { workspaceId: string }) => m.workspaceId,
-      );
+      // Get all org IDs accessible to the user
+      let orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
 
       if (input?.organizationId) {
         if (!orgIds.includes(input.organizationId)) {
@@ -961,14 +944,7 @@ export const interviewRouter = router({
   dashboardStats: protectedProcedure
     .input(z.object({ projectId: z.string().optional() }).optional())
     .query(async ({ ctx, input }) => {
-      const { data: memberships } = await ctx.supabase
-        .from("organization_members")
-        .select("workspaceId")
-        .eq("userId", ctx.user.id);
-
-      const orgIds = (memberships ?? []).map(
-        (m: { workspaceId: string }) => m.workspaceId,
-      );
+      const orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
       if (orgIds.length === 0) return emptyDashboard();
 
       let projectIds: string[];

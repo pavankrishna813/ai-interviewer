@@ -1,9 +1,16 @@
 import { nanoid } from "@/lib/id";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { assertMinRole, getOrgMembership, protectedProcedure, router } from "../trpc";
+import {
+  assertMinRole,
+  getOrgMembership,
+  isSuperAdminUser,
+  protectedProcedure,
+  router,
+  superAdminProcedure,
+} from "../trpc";
 
-const MAX_ORGS_PER_ACCOUNT = 10;
+const MAX_ORGS_PER_ACCOUNT = 1000;
 
 export const organizationRouter = router({
   orgLimit: protectedProcedure.query(async () => {
@@ -11,6 +18,18 @@ export const organizationRouter = router({
   }),
 
   list: protectedProcedure.query(async ({ ctx }) => {
+    if (await isSuperAdminUser(ctx.supabase, ctx.user.id, ctx.user.email)) {
+      const { data: orgs } = await ctx.supabase
+        .from("organizations")
+        .select("id, name, slug, ownerId, createdAt, updatedAt")
+        .order("createdAt", { ascending: true });
+
+      return (orgs ?? []).map((org) => ({
+        ...org,
+        role: "OWNER",
+      }));
+    }
+
     const { data: memberships } = await ctx.supabase
       .from("organization_members")
       .select(
@@ -73,7 +92,7 @@ export const organizationRouter = router({
       };
     }),
 
-  create: protectedProcedure
+  create: superAdminProcedure
     .input(
       z.object({
         name: z.string().min(1).max(100),
@@ -86,18 +105,6 @@ export const organizationRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { count: ownedCount } = await ctx.supabase
-        .from("organizations")
-        .select("*", { count: "exact", head: true })
-        .eq("ownerId", ctx.user.id);
-
-      if ((ownedCount ?? 0) >= MAX_ORGS_PER_ACCOUNT) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message: `You have reached the maximum of ${MAX_ORGS_PER_ACCOUNT} organizations per account.`,
-        });
-      }
-
       const slug = input.slug ?? nanoid(8);
 
       const { data: org, error } = await ctx.supabase

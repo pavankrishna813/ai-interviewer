@@ -19,10 +19,37 @@ import {
   ArrowLeft,
   Mail,
   RefreshCw,
+  Clock,
 } from "lucide-react";
 import { PreparingScreen } from "@/components/session/preparing-screen";
 
 const AUTH_STORAGE_KEY_PREFIX = "troven_candidate_auth_";
+
+function formatWindowCountdown(totalSeconds: number) {
+  const sec = Math.max(0, Math.floor(totalSeconds));
+  const days = Math.floor(sec / 86400);
+  const hrs = Math.floor((sec % 86400) / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const rem = sec % 60;
+  const hh = String(hrs).padStart(2, "0");
+  const mm = String(mins).padStart(2, "0");
+  const ss = String(rem).padStart(2, "0");
+  return days > 0 ? `${days}d ${hh}h ${mm}m ${ss}s` : `${hh}:${mm}:${ss}`;
+}
+
+function formatLocalSlot(startIso?: string | null, endIso?: string | null) {
+  if (!startIso) return null;
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return null;
+  const datePart = start.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  const startPart = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  if (!endIso) return `${datePart} • ${startPart}`;
+  const end = new Date(endIso);
+  const endPart = Number.isNaN(end.getTime())
+    ? ""
+    : ` - ${end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  return `${datePart} • ${startPart}${endPart}`;
+}
 
 export default function InvitePage() {
   const params = useParams();
@@ -38,6 +65,7 @@ export default function InvitePage() {
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [resendCountdown, setResendCountdown] = useState(0);
+  const [scheduleCountdown, setScheduleCountdown] = useState<number | null>(null);
   const [isAuthorized, setIsAuthorized] = useState(false);
   const sessionCreationAttempted = useRef(false);
 
@@ -79,12 +107,38 @@ export default function InvitePage() {
     return () => clearInterval(timer);
   }, [resendCountdown]);
 
+  // Sync schedule countdown when invite is scheduled for a future time
+  useEffect(() => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const cData = candidate.data as any;
+    if (cData?.accessState === "NOT_STARTED" && typeof cData?.secondsUntilStart === "number") {
+      setScheduleCountdown(cData.secondsUntilStart);
+    } else {
+      setScheduleCountdown(null);
+    }
+  }, [candidate.data]);
+
+  useEffect(() => {
+    if (scheduleCountdown === null) return;
+    if (scheduleCountdown <= 0) {
+      candidate.refetch();
+      return;
+    }
+    const timer = setInterval(() => {
+      setScheduleCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [scheduleCountdown, candidate]);
+
   // Check existing session authorization (sessionStorage or if candidate has no registered email)
   useEffect(() => {
     if (!candidate.data) return;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cData = candidate.data as any;
+    if (cData.scheduleAllowed === false) {
+      return;
+    }
 
     if (!cData.hasRegisteredEmail) {
       // Candidate was added without an email requirement
@@ -122,7 +176,10 @@ export default function InvitePage() {
     if (!candidate.data || !isAuthorized || completed) return;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const session = (candidate.data as any).session;
+    const cData = candidate.data as any;
+    if (cData.scheduleAllowed === false) return;
+
+    const session = cData.session;
     if (session) {
       if (session.status === "COMPLETED") {
         setCompleted(true);
@@ -265,6 +322,84 @@ export default function InvitePage() {
   const cData = candidate.data as any;
   const interview = cData.interview;
   const orgName = cData.organizationName || "Troven";
+  const slotDisplay = formatLocalSlot(cData.scheduledStartUtc, cData.scheduledEndUtc);
+
+  // Schedule Access Gate: Before Scheduled Start Time
+  if (cData.accessState === "NOT_STARTED") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-slate-50 to-slate-100 p-4 dark:from-slate-950 dark:to-slate-900">
+        <Card className="w-full max-w-md shadow-xl border border-slate-200">
+          <CardHeader className="text-center pb-3">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+              <Clock className="h-7 w-7" />
+            </div>
+            <CardTitle className="text-xl font-bold text-slate-900">
+              Interview Has Not Started Yet
+            </CardTitle>
+            <CardDescription className="text-xs text-slate-500">
+              {interview?.title || "AI Interview"} &bull; {orgName}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-center space-y-4">
+            {slotDisplay && (
+              <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3 text-xs text-slate-700">
+                <span className="block font-semibold text-blue-800">Scheduled Window</span>
+                <span className="font-bold">{slotDisplay}</span>
+              </div>
+            )}
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This interview invite can only be accessed during the scheduled date and time window above. Keep this page open or return at the start time.
+            </p>
+            {scheduleCountdown !== null && (
+              <div className="inline-block rounded-xl border border-blue-200 bg-blue-50 px-5 py-3">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-600">
+                  Opens In
+                </span>
+                <span className="font-mono text-2xl font-extrabold text-blue-900">
+                  {formatWindowCountdown(scheduleCountdown)}
+                </span>
+              </div>
+            )}
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => candidate.refetch()}
+                className="text-xs font-semibold"
+              >
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
+                Refresh Status
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  // Schedule Access Gate: Link Expired After End Time
+  if (cData.accessState === "EXPIRED" && cData.session?.status !== "COMPLETED") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
+        <Card className="w-full max-w-md shadow-lg border border-slate-200">
+          <CardContent className="py-12 text-center space-y-3">
+            <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
+              <Link2Off className="h-7 w-7" />
+            </div>
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">Interview Link Expired</h2>
+            {slotDisplay && (
+              <p className="text-xs font-semibold text-slate-700">
+                Scheduled Slot: {slotDisplay}
+              </p>
+            )}
+            <p className="text-sm text-muted-foreground">
+              The scheduled interview duration window has ended. Please contact your recruiter if you need a new invitation.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   // Authorization Gate (Email Verification + OTP Step)
   if (cData.hasRegisteredEmail && !isAuthorized) {

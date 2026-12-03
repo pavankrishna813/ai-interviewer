@@ -4,35 +4,18 @@ import {
   validateApiKey,
 } from "@/lib/api-key-auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { getAccessibleOrganizationIds } from "@/server/trpc";
 
 export async function GET(request: Request) {
   const auth = await validateApiKey(request);
   if (isAuthError(auth)) return auth;
 
-  // 1. Fetch all organization memberships for this user
-  const { data: memberships } = await supabaseAdmin
-    .from("organization_members")
-    .select("workspaceId")
-    .eq("userId", auth.userId);
+  const allAccessibleIds = await getAccessibleOrganizationIds(
+    supabaseAdmin,
+    auth.userId,
+  );
 
-  const orgIds = Array.from(
-    new Set([
-      auth.organizationId,
-      ...(memberships ?? []).map((m) => m.workspaceId),
-    ]),
-  ).filter(Boolean);
-
-  // 2. Fetch owned organizations as well
-  const { data: ownedOrgs } = await supabaseAdmin
-    .from("organizations")
-    .select("id")
-    .eq("ownerId", auth.userId);
-
-  const allAccessibleIds = Array.from(
-    new Set([...orgIds, ...(ownedOrgs ?? []).map((o) => o.id)]),
-  ).filter(Boolean);
-
-  // 3. Query organization details
+  // Query organization details
   let query = supabaseAdmin
     .from("organizations")
     .select("id, name, slug, createdAt, updatedAt")

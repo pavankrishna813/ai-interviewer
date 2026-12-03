@@ -2,6 +2,7 @@
 
 import { useAppLocale } from "@/components/app-locale-provider";
 import { useAuth } from "@/components/auth-provider";
+import { useSuperAdmin } from "@/hooks/use-super-admin";
 import { TourCelebration } from "@/components/tour/tour-celebration";
 import { TourOverlay } from "@/components/tour/tour-overlay";
 import { TourProvider } from "@/components/tour/tour-provider";
@@ -37,7 +38,8 @@ import {
   PlayCircle,
   Plus,
   Settings,
-  Sun
+  Sun,
+  UserCog
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import Link from "next/link";
@@ -150,6 +152,7 @@ export function Sidebar({
   const pathname = usePathname();
   const router = useRouter();
   const { user, profile } = useAuth();
+  const { isSuperAdmin } = useSuperAdmin();
   const [signingOut, setSigningOut] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [creatingInterview, setCreatingInterview] = useState(false);
@@ -177,6 +180,7 @@ export function Sidebar({
   const isOrgLevelPage =
     pathname.startsWith("/organizations") ||
     pathname.startsWith("/org/") ||
+    pathname.startsWith("/user-management") ||
     pathname.startsWith("/usage");
 
   const isSettingsActive = pathname.startsWith("/settings");
@@ -210,6 +214,15 @@ export function Sidebar({
               active={pathname.startsWith("/organizations")}
               collapsed={collapsed}
             />
+            {isSuperAdmin && (
+              <SidebarLink
+                href="/user-management"
+                icon={UserCog}
+                label={t("sidebar.userManagement")}
+                active={pathname.startsWith("/user-management")}
+                collapsed={collapsed}
+              />
+            )}
           </nav>
 
           {/* Bottom section: Support */}
@@ -273,8 +286,17 @@ export function Sidebar({
             ))}
           </nav>
 
-          {/* Bottom section: Settings + Support */}
+          {/* Bottom section: Admin + Settings + Support */}
           <div className="space-y-1 px-3 pb-2">
+            {isSuperAdmin && (
+              <SidebarLink
+                href="/user-management"
+                icon={UserCog}
+                label={t("sidebar.userManagement")}
+                active={pathname.startsWith("/user-management")}
+                collapsed={collapsed}
+              />
+            )}
             <SidebarLink
               href="/settings"
               icon={Settings}

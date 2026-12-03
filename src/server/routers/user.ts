@@ -1,8 +1,26 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { protectedProcedure, router } from "../trpc";
+import { isSuperAdminUser, protectedProcedure, router } from "../trpc";
 
 export const userRouter = router({
+  accessInfo: protectedProcedure.query(async ({ ctx }) => {
+    const isSuperAdmin = await isSuperAdminUser(
+      ctx.supabase,
+      ctx.user.id,
+      ctx.user.email,
+    );
+    const { data: profile } = await ctx.supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", ctx.user.id)
+      .single();
+
+    return {
+      isSuperAdmin,
+      role: (profile?.role as string | undefined) ?? "USER",
+    };
+  }),
+
   updateName: protectedProcedure
     .input(
       z.object({

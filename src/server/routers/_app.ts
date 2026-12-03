@@ -9,6 +9,7 @@ import { projectRouter } from "./project";
 import { authRouter } from "./auth";
 import { apiKeyRouter } from "./apikey";
 import { userRouter } from "./user";
+import { userManagementRouter } from "./userManagement";
 import { webhookRouter } from "./webhook";
 import { candidateRouter } from "./candidate";
 import { usageRouter } from "./usage";
@@ -25,6 +26,7 @@ export const appRouter = router({
   apiKey: apiKeyRouter,
   webhook: webhookRouter,
   user: userRouter,
+  userManagement: userManagementRouter,
   candidate: candidateRouter,
   usage: usageRouter,
 });

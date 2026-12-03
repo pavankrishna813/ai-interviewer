@@ -1,6 +1,7 @@
 "use client";
 
 import { useAppLocale } from "@/components/app-locale-provider";
+import { useSuperAdmin } from "@/hooks/use-super-admin";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -13,6 +14,7 @@ export default function SettingsLayout({
 }) {
   const pathname = usePathname();
   const { locale } = useAppLocale();
+  const { isSuperAdmin } = useSuperAdmin();
   const isZh = locale === "zh";
   const settingsNav: {
     name: string;
@@ -32,11 +34,15 @@ export default function SettingsLayout({
       href: "/settings/members",
       icon: Users,
     },
-    {
-      name: isZh ? "API 密钥" : "API Keys",
-      href: "/settings/api-keys",
-      icon: KeyRound,
-    },
+    ...(isSuperAdmin
+      ? [
+          {
+            name: isZh ? "API 密钥" : "API Keys",
+            href: "/settings/api-keys",
+            icon: KeyRound,
+          },
+        ]
+      : []),
     {
       name: isZh ? "组织" : "Organizations",
       href: "/organizations",

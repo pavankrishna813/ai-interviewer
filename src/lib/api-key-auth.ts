@@ -1,6 +1,10 @@
 import { checkRateLimit } from "@/lib/api-rate-limit";
 import { supabaseAdmin } from "@/lib/supabase/admin";
-import { filterAccessibleProjectIds } from "@/server/trpc";
+import {
+  filterAccessibleProjectIds,
+  getAccessibleOrganizationIds,
+  isSuperAdminUser,
+} from "@/server/trpc";
 
 export interface ApiKeyAuth {
   userId: string;
@@ -58,23 +62,20 @@ export async function validateApiKey(
 
   const userId: string = apiKey.userId;
 
-  // Retrieve all organizations the user is a member of or owns
-  const { data: memberships } = await supabaseAdmin
-    .from("organization_members")
-    .select("workspaceId")
-    .eq("userId", userId);
+  const isSuperAdmin = await isSuperAdminUser(supabaseAdmin, userId);
+  if (!isSuperAdmin) {
+    return Response.json(
+      {
+        error: {
+          code: "FORBIDDEN",
+          message: "API keys are restricted to Super Admin accounts.",
+        },
+      },
+      { status: 403 },
+    );
+  }
 
-  const { data: ownedOrgs } = await supabaseAdmin
-    .from("organizations")
-    .select("id")
-    .eq("ownerId", userId);
-
-  const workspaceIds = Array.from(
-    new Set([
-      ...(memberships ?? []).map((m) => m.workspaceId),
-      ...(ownedOrgs ?? []).map((o) => o.id),
-    ]),
-  );
+  const workspaceIds = await getAccessibleOrganizationIds(supabaseAdmin, userId);
 
   if (workspaceIds.length === 0) {
     return Response.json(

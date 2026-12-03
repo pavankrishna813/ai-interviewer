@@ -3,6 +3,7 @@
 import { useAppLocale } from "@/components/app-locale-provider";
 import { useOrg, type OrgInfo } from "@/components/org-provider";
 import { useProject } from "@/components/project-provider";
+import { useSuperAdmin } from "@/hooks/use-super-admin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -281,10 +282,11 @@ function OrgSection({ org, isCurrent }: { org: OrgInfo; isCurrent: boolean }) {
 
 export default function OrganizationsPage() {
   const { orgs, currentOrg } = useOrg();
+  const { isSuperAdmin } = useSuperAdmin();
   const { locale } = useAppLocale();
   const ownedCount = orgs.filter((o) => o.role === "OWNER").length;
   const { data: orgLimitData } = trpcClient.organization.orgLimit.useQuery();
-  const orgLimit = orgLimitData?.limit ?? 10;
+  const orgLimit = orgLimitData?.limit ?? 1000;
   const limitReached = ownedCount >= orgLimit;
   const isZh = locale === "zh";
 
@@ -301,32 +303,33 @@ export default function OrganizationsPage() {
               : "Manage your organizations and projects."}
           </p>
         </div>
-        {limitReached ? (
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0}>
-                  <Button disabled>
-                    <Plus className="mr-2 h-4 w-4" />
-                    {isZh ? "新建组织" : "New Organization"}
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="max-w-xs text-center">
-                {isZh
+        {isSuperAdmin &&
+          (limitReached ? (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0}>
+                    <Button disabled>
+                      <Plus className="mr-2 h-4 w-4" />
+                      {isZh ? "新建组织" : "New Organization"}
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="max-w-xs text-center">
+                  {isZh
                     ? `你已达到 ${orgLimit} 个组织的上限。`
                     : `You\u2019ve reached the limit of ${orgLimit} organizations.`}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        ) : (
-          <Link href="/org/new">
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              {isZh ? "新建组织" : "New Organization"}
-            </Button>
-          </Link>
-        )}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : (
+            <Link href="/org/new">
+              <Button>
+                <Plus className="mr-2 h-4 w-4" />
+                {isZh ? "新建组织" : "New Organization"}
+              </Button>
+            </Link>
+          ))}
       </div>
 
       {orgs.map((org) => (

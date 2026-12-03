@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "../trpc";
-import { getOrgMembership, assertMinRole, hasProjectAccess, filterAccessibleProjectIds, getEffectiveProjectRole, type MemberRole } from "../trpc";
+import { getOrgMembership, getAccessibleOrganizationIds, assertMinRole, hasProjectAccess, filterAccessibleProjectIds, getEffectiveProjectRole, type MemberRole } from "../trpc";
 
 const questionInput = z.object({
   text: z.string().min(1),
@@ -258,15 +258,8 @@ export const questionRouter = router({
       }),
     )
     .query(async ({ ctx, input }) => {
-      // Get interview IDs accessible to user via org membership
-      const { data: memberships } = await ctx.supabase
-        .from("organization_members")
-        .select("workspaceId")
-        .eq("userId", ctx.user.id);
-
-      let orgIds = (memberships ?? []).map(
-        (m: { workspaceId: string }) => m.workspaceId,
-      );
+      // Get interview IDs accessible to user via org membership (or Super Admin)
+      let orgIds = await getAccessibleOrganizationIds(ctx.supabase, ctx.user.id);
 
       if (input.organizationId) {
         if (!orgIds.includes(input.organizationId)) {

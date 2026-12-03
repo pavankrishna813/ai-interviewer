@@ -34,8 +34,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { useSuperAdmin } from "@/hooks/use-super-admin";
 import { trpc } from "@/lib/trpc/client";
-import { Ban, Copy, ExternalLink, Loader2, Trash2 } from "lucide-react";
+import { Ban, Copy, ExternalLink, Loader2, ShieldAlert, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -56,6 +57,7 @@ function formatDate(value: string | null, locale: string, neverLabel: string) {
 export default function ApiKeysSettingsPage() {
   const { toast } = useToast();
   const { locale } = useAppLocale();
+  const { isSuperAdmin, isLoading: adminLoading } = useSuperAdmin();
   const isZh = locale === "zh";
   const utils = trpc.useUtils();
 
@@ -63,7 +65,9 @@ export default function ApiKeysSettingsPage() {
   const [expiresLocal, setExpiresLocal] = useState("");
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
 
-  const listQuery = trpc.apiKey.list.useQuery();
+  const listQuery = trpc.apiKey.list.useQuery(undefined, {
+    enabled: isSuperAdmin,
+  });
 
   const createMutation = trpc.apiKey.create.useMutation({
     onSuccess: (data) => {
@@ -125,6 +129,34 @@ export default function ApiKeysSettingsPage() {
   };
 
   const keys = listQuery.data ?? [];
+
+  if (adminLoading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="max-w-lg py-8">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2 text-destructive">
+              <ShieldAlert className="h-5 w-5" />
+              <CardTitle>{isZh ? "无权限访问" : "Access Restricted"}</CardTitle>
+            </div>
+            <CardDescription>
+              {isZh
+                ? "仅超级管理员可管理 API 密钥。"
+                : "API keys are restricted exclusively to the Super Admin account."}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 max-w-4xl">
