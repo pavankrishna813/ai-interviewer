@@ -276,10 +276,17 @@ export async function POST(req: Request) {
 
     const { data: currentSession } = await supabaseAdmin
       .from("sessions")
-      .select("insights")
+      .select("insights, screenshots")
       .eq("id", sessionId)
       .single();
     const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
+    const sessionScreenshots = Array.isArray(currentSession?.screenshots)
+      ? (currentSession.screenshots as Array<{ url?: string; type?: string; timestamp?: string }>)
+      : Array.isArray(currentInsights.screenshots)
+        ? (currentInsights.screenshots as Array<{ url?: string; type?: string; timestamp?: string }>)
+        : [];
+    const candidatePhotoUrl =
+      sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url || null;
 
     const overallScore = getSessionOverallScore(insightsData as SessionScoreInsights);
 
@@ -292,12 +299,14 @@ export async function POST(req: Request) {
         interviewTitle: interview.title || "AI Interview",
         candidateName: interviewSession.participantName || "Candidate",
         candidateEmail: interviewSession.participantEmail || "",
+        candidateImageUrl: candidatePhotoUrl,
         completedAt: new Date(),
         durationSeconds: interviewSession.totalDurationSeconds || null,
         overallScore,
         summary: String(parsed.summary ?? ""),
         themes: (parsed.themes as string[]) ?? [],
-        strengths: (parsed.strengths as string[]) ?? (parsed.keyInsights as string[]) ?? [],
+        keyInsights: (parsed.keyInsights as string[]) ?? [],
+        strengths: (parsed.strengths as string[]) ?? [],
         improvements: (parsed.areasForImprovement as string[]) ?? [],
         questionEvaluations: (parsed.questionEvaluations as QuestionEvalItem[]) ?? [],
         criteriaEvaluations: (parsed.criteriaEvaluations as CriteriaEvalItem[]) ?? [],
@@ -349,6 +358,8 @@ export async function POST(req: Request) {
         audioRecordingUrl: audioUrl,
         reportUrl: reportPdfUrl,
         reportPdfUrl,
+        candidatePhotoUrl,
+        screenshots: sessionScreenshots,
       },
       interview.userId,
     ).catch((err) => log.warn("Webhook dispatch error:", err));

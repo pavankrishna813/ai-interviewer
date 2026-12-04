@@ -17,7 +17,7 @@ export async function GET(
   const { data: session, error } = await supabaseAdmin
     .from("sessions")
     .select(
-      "id, status, summary, themes, insights, totalDurationSeconds, completedAt, createdAt, interview:interviews(id, title)",
+      "id, status, summary, themes, insights, screenshots, totalDurationSeconds, completedAt, createdAt, interview:interviews(id, title)",
     )
     .eq("id", sessionId)
     .maybeSingle();
@@ -27,10 +27,21 @@ export async function GET(
   }
 
   const insights = (session.insights as Record<string, unknown>) || {};
+  const sessionScreenshots = Array.isArray(session.screenshots)
+    ? (session.screenshots as Array<{ url?: string; type?: string }>)
+    : Array.isArray(insights.screenshots)
+      ? (insights.screenshots as Array<{ url?: string; type?: string }>)
+      : [];
+  const candidatePhotoUrl =
+    sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url || null;
+
+  const urlObj = new URL(request.url);
+  const forceRegenerate = urlObj.searchParams.get("refresh") === "1" || urlObj.searchParams.get("regenerate") === "1";
+
   let pdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
 
-  // 1. If PDF is already uploaded to S3, redirect directly
-  if (pdfUrl && pdfUrl.startsWith("http")) {
+  // 1. If PDF is already uploaded to S3 (and not forced to regenerate), redirect directly
+  if (pdfUrl && pdfUrl.startsWith("http") && !forceRegenerate) {
     return NextResponse.redirect(pdfUrl, 307);
   }
 
@@ -61,12 +72,14 @@ export async function GET(
       interviewTitle: interview?.title || "AI Technical Interview",
       candidateName: candidate?.name || "Candidate",
       candidateEmail: candidate?.email || "",
+      candidateImageUrl: candidatePhotoUrl,
       completedAt: session.completedAt || session.createdAt,
       durationSeconds: session.totalDurationSeconds,
       overallScore: rawScore,
       summary: session.summary,
       themes: session.themes,
-      strengths: (insights.strengths as string[]) || (insights.keyInsights as string[]) || [],
+      keyInsights: (insights.keyInsights as string[]) || [],
+      strengths: (insights.strengths as string[]) || [],
       improvements: (insights.areasForImprovement as string[]) || [],
       questionEvaluations: (insights.questionEvaluations as QuestionEvalItem[]) || [],
       criteriaEvaluations: (insights.criteriaEvaluations as CriteriaEvalItem[]) || [],

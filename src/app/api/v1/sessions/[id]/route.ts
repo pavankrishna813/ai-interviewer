@@ -25,7 +25,7 @@ export async function GET(
   const { data: session, error } = await supabaseAdmin
     .from("sessions")
     .select(
-      "id, status, participantName, participantEmail, summary, insights, themes, sentiment, totalDurationSeconds, audioRecordingUrl, antiCheatingLog, createdAt, interview:interviews!inner(id, title, objective, projectId), messages(id, role, content, timestamp)",
+      "id, status, participantName, participantEmail, summary, insights, screenshots, themes, sentiment, totalDurationSeconds, audioRecordingUrl, antiCheatingLog, createdAt, interview:interviews!inner(id, title, objective, projectId), messages(id, role, content, timestamp)",
     )
     .eq("id", sessionId)
     .order("timestamp", { ascending: true, foreignTable: "messages" })
@@ -66,6 +66,13 @@ export async function GET(
   const recordingUrl = videoRecordingUrl || audioRecordingUrl;
   const reportPdfUrl = (insights.reportPdfUrl as string) || (insights.reportUrl as string) || null;
   const reportUrl = reportPdfUrl || `https://interview.troven.in/report/${session.id}`;
+  const screenshots = Array.isArray(session.screenshots)
+    ? (session.screenshots as Array<{ url?: string; type?: string; timestamp?: string }>)
+    : Array.isArray(insights.screenshots)
+      ? (insights.screenshots as Array<{ url?: string; type?: string; timestamp?: string }>)
+      : [];
+  const candidatePhotoUrl =
+    screenshots.find((s) => s?.type === "camera" && s?.url)?.url || null;
 
   return Response.json({
     data: {
@@ -76,6 +83,8 @@ export async function GET(
       summary: session.summary,
       overallScore,
       insights: session.insights,
+      screenshots,
+      candidatePhotoUrl,
       themes: session.themes,
       sentiment: session.sentiment,
       totalDurationSeconds: session.totalDurationSeconds,

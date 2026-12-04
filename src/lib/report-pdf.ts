@@ -4,6 +4,21 @@ import { isS3Configured, uploadToS3 } from "@/lib/s3";
 
 const log = createLogger("lib/report-pdf");
 
+// Official Troven Brand Palette (lightened Troven Blue palette)
+const TROVEN_BLUE: [number, number, number] = [47, 111, 228]; // #2F6FE4 Soft Troven Medium
+const TROVEN_BLUE_ACCENT: [number, number, number] = [59, 130, 246]; // #3B82F6 Troven Primary
+const TROVEN_BLUE_DARK: [number, number, number] = [37, 99, 235]; // #2563EB Troven Hover
+const TROVEN_BLUE_LIGHT: [number, number, number] = [238, 244, 255]; // #EEF4FF Soft Ice
+const TROVEN_TEXT_PRIMARY: [number, number, number] = [15, 23, 42]; // #0F172A
+const TROVEN_TEXT_SECONDARY: [number, number, number] = [51, 65, 85]; // #334155
+const TROVEN_TEXT_MUTED: [number, number, number] = [100, 116, 139]; // #64748B
+const TROVEN_BORDER: [number, number, number] = [222, 232, 250]; // #DEE8FA
+const TROVEN_SURFACE: [number, number, number] = [248, 250, 254]; // #F8FAFE
+const TROVEN_PASS_BG: [number, number, number] = [236, 253, 245]; // #ECFDF5
+const TROVEN_PASS_FG: [number, number, number] = [5, 150, 105]; // #059669
+const TROVEN_FAIL_BG: [number, number, number] = [254, 242, 242]; // #FEF2F2
+const TROVEN_FAIL_FG: [number, number, number] = [225, 29, 72]; // #E11D48
+
 export interface QuestionEvalItem {
   question?: string;
   score?: number | string | null;
@@ -36,11 +51,13 @@ export interface ReportData {
   interviewTitle: string;
   candidateName: string;
   candidateEmail: string;
+  candidateImageUrl?: string | null;
   completedAt?: string | Date | null;
   durationSeconds?: number | null;
   overallScore?: number | null;
   summary?: string | null;
   themes?: string[] | null;
+  keyInsights?: string[] | null;
   strengths?: string[] | null;
   improvements?: string[] | null;
   questionEvaluations?: QuestionEvalItem[] | null;
@@ -48,7 +65,104 @@ export interface ReportData {
   messages?: MessageItem[] | null;
 }
 
-export function generateReportPdfBuffer(data: ReportData): Buffer {
+interface EmbeddedImage {
+  dataUri: string;
+  format: "JPEG" | "PNG";
+}
+
+async function fetchCandidateImage(imageUrl?: string | null): Promise<EmbeddedImage | null> {
+  if (!imageUrl || typeof imageUrl !== "string" || !imageUrl.startsWith("http")) {
+    return null;
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(imageUrl, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const arrBuf = await res.arrayBuffer();
+    const buf = Buffer.from(arrBuf);
+    if (buf.length < 16) return null;
+
+    const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isJpeg = buf[0] === 0xff && buf[1] === 0xd8;
+    if (!isPng && !isJpeg) return null;
+
+    const format = isPng ? "PNG" : "JPEG";
+    const mime = isPng ? "image/png" : "image/jpeg";
+    return {
+      dataUri: `data:${mime};base64,${buf.toString("base64")}`,
+      format,
+    };
+  } catch (err) {
+    log.warn("Could not fetch candidate verification image for PDF:", err);
+    return null;
+  }
+}
+
+function partitionInsights(
+  strengths?: string[] | null,
+  improvements?: string[] | null,
+  keyInsights?: string[] | null,
+): { verifiedStrengths: string[]; areasToImprove: string[] } {
+  const sList = (strengths ?? []).map((s) => String(s).trim()).filter(Boolean);
+  const iList = (improvements ?? []).map((i) => String(i).trim()).filter(Boolean);
+
+  if (sList.length > 0 || iList.length > 0) {
+    // Filter out misclassified improvement statements if caller passed keyInsights as strengths
+    const negMarkers = [
+      "need for improvement",
+      "needs improvement",
+      "struggled",
+      "lack of",
+      "lacked",
+      "insufficient",
+      "unable to",
+      "weak ",
+      "weakness",
+      "could not",
+      "did not provide",
+    ];
+    const cleanStrengths: string[] = [];
+    for (const item of sList) {
+      if (negMarkers.some((m) => item.toLowerCase().includes(m))) {
+        if (!iList.includes(item)) iList.push(item);
+      } else {
+        cleanStrengths.push(item);
+      }
+    }
+    return { verifiedStrengths: cleanStrengths, areasToImprove: iList };
+  }
+
+  const derivedStrengths: string[] = [];
+  const derivedImprovements: string[] = [];
+  const negMarkers = [
+    "need for improvement",
+    "needs improvement",
+    "struggled",
+    "lack of",
+    "lacked",
+    "insufficient",
+    "unable to",
+    "weak ",
+    "weakness",
+    "could not",
+    "did not provide",
+  ];
+  for (const raw of keyInsights ?? []) {
+    const item = String(raw).trim();
+    if (!item) continue;
+    if (negMarkers.some((m) => item.toLowerCase().includes(m))) {
+      derivedImprovements.push(item);
+    } else {
+      derivedStrengths.push(item);
+    }
+  }
+  return { verifiedStrengths: derivedStrengths, areasToImprove: derivedImprovements };
+}
+
+export async function generateReportPdfBuffer(data: ReportData): Promise<Buffer> {
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "mm",
@@ -61,57 +175,57 @@ export function generateReportPdfBuffer(data: ReportData): Buffer {
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
 
+  const candidatePhoto = await fetchCandidateImage(data.candidateImageUrl);
+
+  const drawPageHeader = () => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...TROVEN_BLUE);
+    doc.text("TROVEN AI INTERVIEW SCORECARD", margin, 10);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(...TROVEN_TEXT_MUTED);
+    const titleStr = data.interviewTitle || "AI Interview";
+    doc.text(titleStr, pageWidth - margin - doc.getTextWidth(titleStr), 10);
+    doc.setDrawColor(...TROVEN_BLUE_LIGHT);
+    doc.setLineWidth(0.4);
+    doc.line(margin, 12, pageWidth - margin, 12);
+  };
+
   const checkPageBreak = (neededHeight: number) => {
     if (y + neededHeight > pageHeight - 18) {
       doc.addPage();
-      y = margin;
+      y = 17;
       drawPageHeader();
     }
   };
 
-  const drawPageHeader = () => {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(140, 140, 140);
-    doc.text("TROVEN AI INTERVIEW SCORECARD", margin, 10);
-    doc.text(
-      data.interviewTitle || "AI Interview",
-      pageWidth - margin - doc.getTextWidth(data.interviewTitle || "AI Interview"),
-      10,
-    );
-    doc.setDrawColor(230, 230, 230);
-    doc.setLineWidth(0.3);
-    doc.line(margin, 12, pageWidth - margin, 12);
-  };
+  // ── 1. TROVEN BRANDED HEADER BANNER ─────────────────────────────────
+  const bannerHeight = 42;
+  doc.setFillColor(...TROVEN_BLUE);
+  doc.roundedRect(margin, y, contentWidth, bannerHeight, 3.5, 3.5, "F");
 
-  // ── 1. HEADER BANNER ─────────────────────────────────────────────
-  doc.setFillColor(15, 23, 42); // slate-900
-  doc.roundedRect(margin, y, contentWidth, 32, 3, 3, "F");
+  // Top light accent strip
+  doc.setFillColor(...TROVEN_BLUE_ACCENT);
+  doc.roundedRect(margin, y, contentWidth, 4, 3.5, 3.5, "F");
+  doc.rect(margin, y + 2, contentWidth, 2, "F");
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(16);
-  doc.setTextColor(255, 255, 255);
-  doc.text("Candidate Evaluation Report", margin + 6, y + 10);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.setTextColor(203, 213, 225); // slate-300
-  doc.text(data.interviewTitle || "Technical Assessment", margin + 6, y + 17);
-
-  // Candidate Name & Email
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(255, 255, 255);
-  doc.text(data.candidateName || "Candidate", margin + 6, y + 26);
-
-  if (data.candidateEmail) {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(148, 163, 184); // slate-400
-    doc.text(` (${data.candidateEmail})`, margin + 6 + doc.getTextWidth(data.candidateName || "Candidate") + 2, y + 26);
+  // Optional start-of-interview verification photo card on left of header
+  let textStartX = margin + 7;
+  if (candidatePhoto) {
+    const picSize = 26;
+    const picX = margin + 6;
+    const picY = y + 8;
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(picX - 0.8, picY - 0.8, picSize + 1.6, picSize + 1.6, 2, 2, "F");
+    try {
+      doc.addImage(candidatePhoto.dataUri, candidatePhoto.format, picX, picY, picSize, picSize, undefined, "FAST");
+      textStartX = picX + picSize + 6;
+    } catch {
+      textStartX = margin + 7;
+    }
   }
 
-  // Right side of banner: Date & Duration
+  // Right side of banner: Date, Duration & Verified Badge (reserve right width cleanly)
   const dateStr = data.completedAt
     ? new Date(data.completedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
     : new Date().toLocaleDateString("en-US");
@@ -119,253 +233,455 @@ export function generateReportPdfBuffer(data: ReportData): Buffer {
   const durationStr = durationMin ? `${durationMin} mins` : "Completed";
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(203, 213, 225);
-  const rightMeta = `Date: ${dateStr}   |   Duration: ${durationStr}`;
-  doc.text(rightMeta, pageWidth - margin - 6 - doc.getTextWidth(rightMeta), y + 12);
+  doc.setFontSize(8.5);
+  doc.setTextColor(255, 255, 255);
+  const rightMeta = `${dateStr}  |  ${durationStr}`;
+  const rightMetaW = doc.getTextWidth(rightMeta);
+  doc.text(rightMeta, pageWidth - margin - 7 - rightMetaW, y + 12.5);
 
-  // Status Badge on banner
   const badgeText = "VERIFIED SESSION";
-  doc.setFillColor(30, 58, 138); // blue-900
-  const badgeW = doc.getTextWidth(badgeText) + 8;
-  doc.roundedRect(pageWidth - margin - 6 - badgeW, y + 19, badgeW, 7, 2, 2, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(147, 197, 253); // blue-300
-  doc.text(badgeText, pageWidth - margin - 6 - badgeW + 4, y + 24);
+  doc.setFontSize(7.5);
+  const badgeTextW = doc.getTextWidth(badgeText);
+  const badgeW = badgeTextW + 9;
+  const badgeX = pageWidth - margin - 7 - badgeW;
+  doc.setFillColor(...TROVEN_BLUE_LIGHT);
+  doc.roundedRect(badgeX, y + 21.5, badgeW, 7.5, 2, 2, "F");
+  doc.setTextColor(...TROVEN_BLUE_DARK);
+  doc.text(badgeText, badgeX + (badgeW - badgeTextW) / 2, y + 26.5);
 
-  y += 38;
+  const leftColMaxW = Math.max(60, badgeX - textStartX - 6);
 
-  // ── 2. SCORE & RECOMMENDATION SUMMARY CARD ────────────────────────
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text("Candidate Evaluation Report", textStartX, y + 12);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...TROVEN_BLUE_LIGHT);
+  const titleLines = doc.splitTextToSize(data.interviewTitle || "Technical Assessment", leftColMaxW);
+  doc.text(titleLines[0], textStartX, y + 18.5);
+
+  // Candidate Name on its own line, Email cleanly below it (prevents any overlap)
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  const candName = data.candidateName || "Candidate";
+  const nameLines = doc.splitTextToSize(candName, leftColMaxW);
+  doc.text(nameLines[0], textStartX, y + 25.5);
+
+  let metaBottomY = y + 31;
+  if (data.candidateEmail) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TROVEN_BLUE_LIGHT);
+    const emailLines = doc.splitTextToSize(data.candidateEmail, leftColMaxW);
+    doc.text(emailLines[0], textStartX, metaBottomY);
+    metaBottomY += 5.5;
+  }
+
+  // Verification status line on banner
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...TROVEN_BLUE_LIGHT);
+  doc.text(
+    candidatePhoto ? "Camera Verification: Captured at Interview Start" : "Camera Verification: Not Captured",
+    textStartX,
+    Math.min(y + bannerHeight - 4, metaBottomY),
+  );
+
+  y += bannerHeight + 8;
+
+  // ── 2. SCORE & RECOMMENDATION SUMMARY CARD ──────────────────────────
   const scoreVal = data.overallScore !== null && data.overallScore !== undefined ? Number(data.overallScore) : null;
   const scorePct = scoreVal !== null ? Math.round(scoreVal <= 10 ? scoreVal * 10 : scoreVal) : null;
 
   let recText = "UNDER REVIEW";
-  let recBg = [241, 245, 249]; // slate-100
-  let recFg = [71, 85, 105]; // slate-600
+  let recBg: [number, number, number] = TROVEN_BLUE_LIGHT;
+  let recFg: [number, number, number] = TROVEN_BLUE_DARK;
   if (scorePct !== null) {
     if (scorePct >= 75) {
       recText = "STRONG HIRE";
-      recBg = [220, 252, 231]; // green-100
-      recFg = [22, 101, 52]; // green-800
+      recBg = TROVEN_PASS_BG;
+      recFg = TROVEN_PASS_FG;
     } else if (scorePct >= 60) {
-      recText = "HIRE / RECOMMENDED";
-      recBg = [219, 234, 254]; // blue-100
-      recFg = [30, 64, 175]; // blue-800
+      recText = "RECOMMENDED";
+      recBg = TROVEN_BLUE_LIGHT;
+      recFg = TROVEN_BLUE_DARK;
     } else {
       recText = "BELOW BENCHMARK";
-      recBg = [254, 226, 226]; // red-100
-      recFg = [153, 27, 27]; // red-800
+      recBg = TROVEN_FAIL_BG;
+      recFg = TROVEN_FAIL_FG;
     }
   }
 
-  doc.setFillColor(248, 250, 252); // slate-50
-  doc.setDrawColor(226, 232, 240); // slate-200
-  doc.setLineWidth(0.3);
-  doc.roundedRect(margin, y, contentWidth, 24, 3, 3, "FD");
+  const summaryCardH = 28;
+  doc.setFillColor(...TROVEN_SURFACE);
+  doc.setDrawColor(...TROVEN_BORDER);
+  doc.setLineWidth(0.35);
+  doc.roundedRect(margin, y, contentWidth, summaryCardH, 3, 3, "FD");
 
-  // Left Score Display
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  doc.text("OVERALL MATCH SCORE", margin + 6, y + 7);
+  // Subtle Troven blue left bar inside summary card
+  doc.setFillColor(...TROVEN_BLUE_ACCENT);
+  doc.roundedRect(margin, y, 2.5, summaryCardH, 1.5, 1.5, "F");
 
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(8);
+  doc.setTextColor(...TROVEN_TEXT_MUTED);
+  doc.text("OVERALL MATCH SCORE", margin + 8, y + 8.5);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(19);
+  doc.setTextColor(...TROVEN_TEXT_PRIMARY);
   const scoreDisplay = scorePct !== null ? `${scorePct}%` : "Pending";
-  doc.text(scoreDisplay, margin + 6, y + 17);
+  const scoreDisplayW = doc.getTextWidth(scoreDisplay);
+  doc.text(scoreDisplay, margin + 8, y + 19.5);
 
   if (scoreVal !== null) {
+    const scaleVal = scoreVal <= 10 ? scoreVal : scoreVal / 10;
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(9);
-    doc.setTextColor(100, 116, 139);
-    doc.text(` (${scoreVal.toFixed(1)} / 10)`, margin + 6 + doc.getTextWidth(scoreDisplay) + 2, y + 16);
+    doc.setFontSize(9.5);
+    doc.setTextColor(...TROVEN_TEXT_MUTED);
+    doc.text(`(${scaleVal.toFixed(1)} / 10)`, margin + 8 + scoreDisplayW + 3, y + 19);
   }
 
-  // Right Recommendation Display
+  const recBoxW = 54;
+  const recBoxX = pageWidth - margin - 7 - recBoxW;
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(100, 116, 139);
-  const recLabel = "RECOMMENDATION";
-  doc.text(recLabel, pageWidth - margin - 60, y + 7);
+  doc.setFontSize(8);
+  doc.setTextColor(...TROVEN_TEXT_MUTED);
+  doc.text("RECOMMENDATION", recBoxX, y + 8.5);
 
-  doc.setFillColor(recBg[0], recBg[1], recBg[2]);
-  doc.roundedRect(pageWidth - margin - 62, y + 10, 56, 9, 2, 2, "F");
+  doc.setFillColor(...recBg);
+  doc.roundedRect(recBoxX, y + 11.5, recBoxW, 9.5, 2, 2, "F");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(recFg[0], recFg[1], recFg[2]);
-  doc.text(recText, pageWidth - margin - 60 + 2, y + 16);
+  doc.setFontSize(8.5);
+  doc.setTextColor(...recFg);
+  const recTextW = doc.getTextWidth(recText);
+  doc.text(recText, recBoxX + (recBoxW - recTextW) / 2, y + 17.6);
 
-  y += 30;
+  y += summaryCardH + 9;
 
-  // ── 3. EXECUTIVE SUMMARY ──────────────────────────────────────────
+  // ── 3. EXECUTIVE SUMMARY ────────────────────────────────────────────
   if (data.summary) {
-    checkPageBreak(30);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    const summaryLines = doc.splitTextToSize(data.summary, contentWidth - 10);
+    const summaryBoxH = 14 + summaryLines.length * 4.6;
+    checkPageBreak(summaryBoxH + 6);
+
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
-    doc.setTextColor(15, 23, 42);
+    doc.setTextColor(...TROVEN_BLUE);
     doc.text("Executive Summary", margin, y);
     y += 5;
 
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...TROVEN_BORDER);
+    doc.setLineWidth(0.35);
+    const cardBodyH = summaryLines.length * 4.6 + 8;
+    doc.roundedRect(margin, y, contentWidth, cardBodyH, 2.5, 2.5, "FD");
+
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.setTextColor(51, 65, 85);
-    const summaryLines = doc.splitTextToSize(data.summary, contentWidth);
-    doc.text(summaryLines, margin, y);
-    y += summaryLines.length * 4.5 + 4;
+    doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+    doc.text(summaryLines, margin + 5, y + 6);
+    y += cardBodyH + 8;
   }
 
-  // ── 4. VERIFIED STRENGTHS & IMPROVEMENTS ────────────────────────────
-  const strengths = data.strengths || [];
-  const improvements = data.improvements || [];
-  if (strengths.length > 0 || improvements.length > 0) {
-    checkPageBreak(35);
+  // ── 4. VERIFIED STRENGTHS & AREAS FOR IMPROVEMENT ──────────────────
+  const { verifiedStrengths, areasToImprove } = partitionInsights(
+    data.strengths,
+    data.improvements,
+    data.keyInsights,
+  );
+  if (verifiedStrengths.length > 0 || areasToImprove.length > 0) {
+    const colGap = 6;
+    const colW = (contentWidth - colGap) / 2;
+    const innerColW = colW - 8;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    const sBullets = verifiedStrengths.slice(0, 4).map((st) => doc.splitTextToSize(`• ${st}`, innerColW));
+    const iBullets = areasToImprove.slice(0, 4).map((imp) => doc.splitTextToSize(`• ${imp}`, innerColW));
+    const sHeight = sBullets.length > 0 ? sBullets.reduce((acc, lines) => acc + lines.length * 4.2 + 2, 12) : 0;
+    const iHeight = iBullets.length > 0 ? iBullets.reduce((acc, lines) => acc + lines.length * 4.2 + 2, 12) : 0;
+    const boxH = Math.max(sHeight, iHeight);
+    checkPageBreak(boxH + 8);
 
-    const colW = (contentWidth - 6) / 2;
+    if (sBullets.length > 0) {
+      doc.setFillColor(...TROVEN_PASS_BG);
+      doc.setDrawColor(167, 243, 208);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(margin, y, colW, boxH, 2.5, 2.5, "FD");
 
-    // Strengths Column
-    if (strengths.length > 0) {
+      let sy = y + 6.5;
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.setTextColor(22, 101, 52); // green-800
-      doc.text("Key Verified Strengths", margin, y);
-
-      let sy = y + 5;
+      doc.setFontSize(9.5);
+      doc.setTextColor(...TROVEN_PASS_FG);
+      doc.text("Key Verified Strengths", margin + 4, sy);
+      sy += 6;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
-      doc.setTextColor(51, 65, 85);
-      for (const st of strengths.slice(0, 4)) {
-        const bulletLines = doc.splitTextToSize(`• ${st}`, colW);
-        doc.text(bulletLines, margin, sy);
-        sy += bulletLines.length * 4 + 1;
+      doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+      for (const bulletLines of sBullets) {
+        doc.text(bulletLines, margin + 4, sy);
+        sy += bulletLines.length * 4.2 + 2;
       }
     }
 
-    // Improvements Column
-    if (improvements.length > 0) {
-      const rightColX = margin + colW + 6;
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.setTextColor(180, 83, 9); // amber-700
-      doc.text("Areas for Improvement", rightColX, y);
+    if (iBullets.length > 0) {
+      const rightColX = margin + colW + colGap;
+      doc.setFillColor(...TROVEN_FAIL_BG);
+      doc.setDrawColor(254, 205, 211);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(rightColX, y, colW, boxH, 2.5, 2.5, "FD");
 
-      let iy = y + 5;
+      let iy = y + 6.5;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(...TROVEN_FAIL_FG);
+      doc.text("Areas for Improvement", rightColX + 4, iy);
+      iy += 6;
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8.5);
-      doc.setTextColor(51, 65, 85);
-      for (const imp of improvements.slice(0, 4)) {
-        const bulletLines = doc.splitTextToSize(`• ${imp}`, colW);
-        doc.text(bulletLines, rightColX, iy);
-        iy += bulletLines.length * 4 + 1;
+      doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+      for (const bulletLines of iBullets) {
+        doc.text(bulletLines, rightColX + 4, iy);
+        iy += bulletLines.length * 4.2 + 2;
       }
     }
 
-    y += 28;
+    y += boxH + 9;
   }
 
-  // ── 5. DETAILED QUESTION-BY-QUESTION EVALUATIONS ─────────────────────
-  const qEvals = data.questionEvaluations || [];
-  if (qEvals.length > 0) {
-    checkPageBreak(25);
+  // ── 5. EVALUATION CRITERIA BREAKDOWN ────────────────────────────────
+  const criteria = data.criteriaEvaluations || [];
+  if (criteria.length > 0) {
+    checkPageBreak(26);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.setTextColor(15, 23, 42);
-    doc.text("Detailed Question Evaluations", margin, y);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, y + 2, pageWidth - margin, y + 2);
+    doc.setFontSize(11);
+    doc.setTextColor(...TROVEN_BLUE);
+    doc.text("Competency Criteria Breakdown", margin, y);
+    doc.setDrawColor(...TROVEN_BORDER);
+    doc.setLineWidth(0.4);
+    doc.line(margin, y + 2.5, pageWidth - margin, y + 2.5);
     y += 8;
 
-    qEvals.forEach((qe, idx) => {
-      checkPageBreak(32);
+    for (const cr of criteria) {
+      const cName = cr.name || cr.category || "Criterion";
+      const cReason = cr.evaluation || cr.reasoning || "";
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.2);
+      const cReasonLines = cReason ? doc.splitTextToSize(cReason, contentWidth - 10) : [];
+      const rowH = (cReasonLines.length > 0 ? 11 + cReasonLines.length * 4.2 : 10) + 2;
+      checkPageBreak(rowH + 4);
 
-      // Question Box
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(226, 232, 240);
-      doc.roundedRect(margin, y, contentWidth, 7, 1.5, 1.5, "FD");
+      doc.setFillColor(...TROVEN_SURFACE);
+      doc.setDrawColor(...TROVEN_BORDER);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(margin, y, contentWidth, rowH, 2.5, 2.5, "FD");
 
       doc.setFont("helvetica", "bold");
       doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text(`Q${idx + 1}: ${(qe.question || "Question").slice(0, 85)}`, margin + 3, y + 5);
+      doc.setTextColor(...TROVEN_TEXT_PRIMARY);
+      const nameLines = doc.splitTextToSize(cName, contentWidth - 30);
+      doc.text(nameLines[0], margin + 5, y + 6);
 
-      // Score badge
-      const qScore = qe.score !== undefined && qe.score !== null ? Number(qe.score) : null;
-      if (qScore !== null) {
-        doc.setFillColor(238, 242, 255); // indigo-50
-        doc.roundedRect(pageWidth - margin - 22, y + 1, 20, 5, 1, 1, "F");
+      if (cr.score !== undefined && cr.score !== null) {
+        const cScore = Number(cr.score);
+        const cScoreStr = `${cScore}/10`;
+        doc.setFillColor(...TROVEN_BLUE_LIGHT);
+        doc.roundedRect(pageWidth - margin - 23, y + 2.2, 18, 5.5, 1.5, 1.5, "F");
         doc.setFont("helvetica", "bold");
         doc.setFontSize(8);
-        doc.setTextColor(79, 70, 229); // indigo-600
-        doc.text(`${qScore}/10`, pageWidth - margin - 18, y + 4.5);
+        doc.setTextColor(...TROVEN_BLUE);
+        const cScoreW = doc.getTextWidth(cScoreStr);
+        doc.text(cScoreStr, pageWidth - margin - 23 + (18 - cScoreW) / 2, y + 5.9);
       }
-      y += 10;
 
-      // Evaluation text
-      if (qe.evaluation) {
+      if (cReasonLines.length > 0) {
         doc.setFont("helvetica", "normal");
-        doc.setFontSize(8.5);
-        doc.setTextColor(71, 85, 105);
-        const evalLines = doc.splitTextToSize(qe.evaluation, contentWidth - 4);
-        checkPageBreak(evalLines.length * 4);
-        doc.text(evalLines, margin + 2, y);
-        y += evalLines.length * 4 + 2;
+        doc.setFontSize(8.2);
+        doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+        doc.text(cReasonLines, margin + 5, y + 11.5);
       }
 
-      // Evidence Quote
-      if (qe.evidence) {
-        checkPageBreak(12);
-        doc.setFont("helvetica", "italic");
-        doc.setFontSize(8);
-        doc.setTextColor(100, 116, 139);
-        const evLines = doc.splitTextToSize(`Evidence: "${qe.evidence}"`, contentWidth - 6);
-        doc.text(evLines, margin + 4, y);
-        y += evLines.length * 3.8 + 2;
-      }
-
-      y += 3;
-    });
+      y += rowH + 4;
+    }
+    y += 4;
   }
 
-  // ── 6. INTERVIEW TRANSCRIPT (CONDENSED) ────────────────────────────
+  // ── 6. DETAILED QUESTION-BY-QUESTION EVALUATIONS ─────────────────────
+  const qEvals = data.questionEvaluations || [];
+  if (qEvals.length > 0) {
+    checkPageBreak(28);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(...TROVEN_BLUE);
+    doc.text("Detailed Question Evaluations", margin, y);
+    doc.setDrawColor(...TROVEN_BORDER);
+    doc.setLineWidth(0.4);
+    doc.line(margin, y + 2.5, pageWidth - margin, y + 2.5);
+    y += 8;
+
+    qEvals.forEach((qe, idx) => {
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      const qTitleLines = doc.splitTextToSize(`Q${idx + 1}: ${qe.question || "Question"}`, contentWidth - 30);
+      const qHeaderH = Math.max(9, qTitleLines.length * 4.4 + 4.5);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      const evalLines = qe.evaluation ? doc.splitTextToSize(qe.evaluation, contentWidth - 10) : [];
+
+      doc.setFont("helvetica", "italic");
+      doc.setFontSize(8);
+      const evLines = qe.evidence ? doc.splitTextToSize(`Evidence: "${qe.evidence}"`, contentWidth - 12) : [];
+
+      const evalHeight = evalLines.length > 0 ? evalLines.length * 4.2 + 3 : 0;
+      const evHeight = evLines.length > 0 ? evLines.length * 4 + 3 : 0;
+      const bodyPadding = evalHeight > 0 || evHeight > 0 ? 5 : 0;
+      const totalCardH = qHeaderH + evalHeight + evHeight + bodyPadding;
+
+      checkPageBreak(totalCardH + 5);
+
+      // Outer white card around question + evaluation + evidence
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...TROVEN_BORDER);
+      doc.setLineWidth(0.35);
+      doc.roundedRect(margin, y, contentWidth, totalCardH, 2.5, 2.5, "FD");
+
+      // Question header strip
+      doc.setFillColor(...TROVEN_BLUE_LIGHT);
+      doc.roundedRect(margin, y, contentWidth, qHeaderH, 2.5, 2.5, "F");
+      if (evalHeight > 0 || evHeight > 0) {
+        doc.rect(margin, y + qHeaderH - 2, contentWidth, 2, "F");
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(...TROVEN_TEXT_PRIMARY);
+      doc.text(qTitleLines, margin + 4.5, y + 5.5);
+
+      // Score badge centered cleanly in Troven Blue
+      const qScore = qe.score !== undefined && qe.score !== null ? Number(qe.score) : null;
+      if (qScore !== null) {
+        const qScoreStr = `${qScore}/10`;
+        doc.setFillColor(...TROVEN_BLUE_ACCENT);
+        doc.roundedRect(pageWidth - margin - 22.5, y + 1.8, 18, 5.5, 1.5, 1.5, "F");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8);
+        doc.setTextColor(255, 255, 255);
+        const qScoreW = doc.getTextWidth(qScoreStr);
+        doc.text(qScoreStr, pageWidth - margin - 22.5 + (18 - qScoreW) / 2, y + 5.5);
+      }
+
+      let bodyY = y + qHeaderH + 5;
+      if (evalLines.length > 0) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(8.5);
+        doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+        doc.text(evalLines, margin + 4.5, bodyY);
+        bodyY += evalLines.length * 4.2 + 2.5;
+      }
+
+      if (evLines.length > 0) {
+        doc.setFont("helvetica", "italic");
+        doc.setFontSize(8);
+        doc.setTextColor(...TROVEN_TEXT_MUTED);
+        doc.text(evLines, margin + 5.5, bodyY);
+      }
+
+      y += totalCardH + 5;
+    });
+    y += 3;
+  }
+
+  // ── 7. INTERVIEW TRANSCRIPT (Left: AI Interviewer, Right: Candidate) ──
   const messages = data.messages || [];
   if (messages.length > 0) {
-    checkPageBreak(25);
+    checkPageBreak(28);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(11);
+    doc.setTextColor(...TROVEN_BLUE);
     doc.text("Interview Transcript", margin, y);
-    doc.setDrawColor(226, 232, 240);
-    doc.line(margin, y + 2, pageWidth - margin, y + 2);
-    y += 8;
+    doc.setDrawColor(...TROVEN_BORDER);
+    doc.setLineWidth(0.4);
+    doc.line(margin, y + 2.5, pageWidth - margin, y + 2.5);
+    y += 9;
+
+    const maxBubbleW = contentWidth * 0.72;
+    const minBubbleW = 54;
+    const padX = 4.5;
+    const padTop = 5.5;
+    const lineH = 4.2;
 
     messages.forEach((msg) => {
       const roleLower = (msg.role || "").toLowerCase();
       const isCandidate = roleLower === "user" || roleLower === "candidate";
-      const speaker = isCandidate ? (data.candidateName || "Candidate") : "AI Interviewer";
-      const text = msg.content || "";
-      if (!text.trim()) return;
+      const speaker = isCandidate ? data.candidateName || "Candidate" : "AI Interviewer";
+      const text = (msg.content || "").trim();
+      if (!text) return;
 
-      const speakerPrefix = `${speaker}: `;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      const maxTextW = maxBubbleW - padX * 2;
+      const textLines = doc.splitTextToSize(text, maxTextW);
+
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8);
-      doc.setTextColor(isCandidate ? 30 : 79, isCandidate ? 64 : 70, isCandidate ? 175 : 229);
+      doc.setFontSize(7.5);
+      const speakerW = doc.getTextWidth(speaker);
 
-      const textLines = doc.splitTextToSize(`${speakerPrefix}${text}`, contentWidth - 4);
-      checkPageBreak(textLines.length * 3.8 + 2);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      const longestLineW = textLines.reduce((maxW: number, ln: string) => {
+        const w = doc.getTextWidth(ln);
+        return w > maxW ? w : maxW;
+      }, speakerW);
 
-      doc.text(textLines, margin + 2, y);
-      y += textLines.length * 3.8 + 2.5;
+      const bubbleW = Math.min(maxBubbleW, Math.max(minBubbleW, longestLineW + padX * 2 + 1));
+      const bubbleH = padTop + 4 + textLines.length * lineH + 3.5;
+
+      checkPageBreak(bubbleH + 4);
+
+      const bubbleX = isCandidate ? pageWidth - margin - bubbleW : margin;
+
+      if (isCandidate) {
+        // Right-aligned Candidate bubble: crisp white surface with subtle slate/blue border
+        doc.setFillColor(...TROVEN_SURFACE);
+        doc.setDrawColor(...TROVEN_BORDER);
+      } else {
+        // Left-aligned AI Interviewer bubble: soft Troven Ice tint
+        doc.setFillColor(...TROVEN_BLUE_LIGHT);
+        doc.setDrawColor(199, 217, 250);
+      }
+      doc.setLineWidth(0.35);
+      doc.roundedRect(bubbleX, y, bubbleW, bubbleH, 2.5, 2.5, "FD");
+
+      // Speaker label
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...(isCandidate ? TROVEN_TEXT_PRIMARY : TROVEN_BLUE));
+      doc.text(speaker, bubbleX + padX, y + padTop);
+
+      // Message text
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(...TROVEN_TEXT_SECONDARY);
+      doc.text(textLines, bubbleX + padX, y + padTop + 4.8);
+
+      y += bubbleH + 4.5;
     });
   }
 
-  // ── 7. FOOTER ON ALL PAGES ────────────────────────────────────────
+  // ── 8. FOOTER ON ALL PAGES ──────────────────────────────────────────
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    doc.setTextColor(160, 160, 160);
+    doc.setTextColor(...TROVEN_TEXT_MUTED);
     doc.text("Confidential • Troven AI Interview Platform • https://interview.troven.in", margin, pageHeight - 8);
     doc.text(`Page ${i} of ${totalPages}`, pageWidth - margin - 20, pageHeight - 8);
   }
@@ -380,7 +696,7 @@ export function generateReportPdfBuffer(data: ReportData): Buffer {
  */
 export async function generateAndUploadReportPdf(data: ReportData): Promise<string | null> {
   try {
-    const pdfBuffer = generateReportPdfBuffer(data);
+    const pdfBuffer = await generateReportPdfBuffer(data);
     log.info(`Generated report PDF for session ${data.sessionId} (${pdfBuffer.length} bytes)`);
 
     if (!isS3Configured) {

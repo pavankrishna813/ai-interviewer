@@ -19,6 +19,8 @@ export interface SessionCompletedPayload {
   audioRecordingUrl?: string | null;
   reportUrl?: string | null;
   reportPdfUrl?: string | null;
+  candidatePhotoUrl?: string | null;
+  screenshots?: Array<{ url?: string; type?: string; timestamp?: string }> | null;
 }
 
 export async function dispatchSessionCompletedWebhook(
