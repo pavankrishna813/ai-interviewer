@@ -22,6 +22,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
+import { computePageSlices, measurePdfAvoidBreakBlocks } from "@/lib/pdf-export";
 import { getSessionOverallScore } from "@/lib/session-score";
 import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
@@ -386,26 +387,59 @@ function SessionDetail({
       await paint();
 
       const imgWidth = 190;
-      const pageHeight = 277;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      const imgData = canvas.toDataURL("image/jpeg", 0.92);
+      const pageHeightMm = 277;
+      const maxSliceHeightPx = Math.max(
+        1,
+        Math.floor((pageHeightMm * canvas.width) / imgWidth),
+      );
+
+      const avoidBlocks = measurePdfAvoidBreakBlocks(
+        reportRef.current,
+        canvas.height,
+      );
+      const slices = computePageSlices({
+        totalHeight: canvas.height,
+        maxPageHeight: maxSliceHeightPx,
+        blocks: avoidBlocks,
+      });
 
       setExportPercent(90);
       await paint();
 
       const pdf = new jsPDF("p", "mm", "a4");
-      let heightLeft = imgHeight;
-      let position = 10;
 
-      pdf.addImage(imgData, "JPEG", 10, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
+      slices.forEach((slice, index) => {
+        const startY = Math.max(0, Math.floor(slice.start));
+        const sliceHeightPx = Math.max(1, Math.round(slice.end - startY));
+        const pageCanvas = document.createElement("canvas");
+        pageCanvas.width = canvas.width;
+        pageCanvas.height = sliceHeightPx;
 
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight + 10;
-        pdf.addPage();
-        pdf.addImage(imgData, "JPEG", 10, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
-      }
+        const pageCtx = pageCanvas.getContext("2d");
+        if (pageCtx) {
+          pageCtx.fillStyle = "#ffffff";
+          pageCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+          pageCtx.drawImage(
+            canvas,
+            0,
+            startY,
+            canvas.width,
+            sliceHeightPx,
+            0,
+            0,
+            canvas.width,
+            sliceHeightPx,
+          );
+        }
+
+        const sliceImgData = pageCanvas.toDataURL("image/jpeg", 0.92);
+        const sliceHeightMm = (sliceHeightPx * imgWidth) / canvas.width;
+
+        if (index > 0) {
+          pdf.addPage();
+        }
+        pdf.addImage(sliceImgData, "JPEG", 10, 10, imgWidth, sliceHeightMm);
+      });
 
       setExportProgress("Saving...");
       setExportPercent(95);
@@ -638,7 +672,7 @@ function SessionDetail({
                 "Anonymous";
 
               return (
-                <div className="space-y-4">
+                <div className="space-y-4" data-pdf-avoid-break>
                   <h1 className="text-2xl font-bold">
                     {summary.data?.interviewTitle ?? "Interview"} — Session
                     Report
@@ -649,7 +683,7 @@ function SessionDetail({
                     <Card className="flex-1">
                       <CardContent className="flex h-full items-center gap-5 p-5">
                         <div className="h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-muted bg-muted">
-                          {avatarUrl ? (
+                          {!pdfCapture && avatarUrl ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={avatarUrl}
@@ -811,7 +845,7 @@ function SessionDetail({
 
             {/* Summary */}
             {summary.data?.summary && (
-              <Card>
+              <Card data-pdf-avoid-break>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <FileText className="h-4 w-4" />
@@ -857,7 +891,7 @@ function SessionDetail({
             {/* Per-Question Evaluations */}
             {questionEvaluations.length > 0 && (
               <Card>
-                <CardHeader>
+                <CardHeader data-pdf-avoid-break>
                   <CardTitle className="flex items-center gap-2">
                     <HelpCircle className="h-4 w-4" />
                     Question-by-Question Evaluation
@@ -865,7 +899,11 @@ function SessionDetail({
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {questionEvaluations.map((qe, i) => (
-                    <div key={i} className="space-y-3 rounded-lg border p-4">
+                    <div
+                      key={i}
+                      data-pdf-avoid-break
+                      className="space-y-3 rounded-lg border p-4"
+                    >
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1">
                           <p className="text-sm font-medium">
@@ -874,6 +912,7 @@ function SessionDetail({
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           {(() => {
+                            if (pdfCapture) return null;
                             const offset = getQuestionTimestampOffset(qe, i);
                             if (!videoUrl || offset == null) return null;
                             return (
@@ -943,8 +982,8 @@ function SessionDetail({
 
             {/* Assessment Scores */}
             {criteriaEvaluations.length > 0 && (
-              <Card>
-                <CardHeader>
+              <Card data-pdf-avoid-break>
+                <CardHeader data-pdf-avoid-break>
                   <CardTitle className="flex items-center gap-2">
                     <Target className="h-4 w-4" />
                     Assessment Scores
@@ -952,7 +991,7 @@ function SessionDetail({
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {criteriaEvaluations.map((ce, i) => (
-                    <div key={i} className="space-y-1.5">
+                    <div key={i} data-pdf-avoid-break className="space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-medium">{ce.name}</span>
                         <span className="text-sm font-bold">{ce.score}/10</span>
@@ -970,7 +1009,7 @@ function SessionDetail({
             {/* Research Findings */}
             {researchFindings.length > 0 && (
               <Card>
-                <CardHeader>
+                <CardHeader data-pdf-avoid-break>
                   <CardTitle className="flex items-center gap-2">
                     <Search className="h-4 w-4" />
                     Research Findings
@@ -978,7 +1017,7 @@ function SessionDetail({
                 </CardHeader>
                 <CardContent className="space-y-6">
                   {researchFindings.map((rf, i) => (
-                    <div key={i} className="space-y-3 rounded-lg border p-4">
+                    <div key={i} data-pdf-avoid-break className="space-y-3 rounded-lg border p-4">
                       <p className="text-sm font-medium">{rf.question}</p>
                       <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
                         {rf.summary}
@@ -1024,7 +1063,7 @@ function SessionDetail({
                 (toneAnalysis.segments &&
                   toneAnalysis.segments.length > 0)) && (
                 <Card>
-                  <CardHeader>
+                  <CardHeader data-pdf-avoid-break>
                     <CardTitle className="flex items-center gap-2">
                       <Volume2 className="h-4 w-4" />
                       Tone &amp; Communication
@@ -1037,7 +1076,7 @@ function SessionDetail({
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {toneAnalysis.details && (
-                      <p className="text-sm leading-relaxed text-muted-foreground">
+                      <p className="text-sm leading-relaxed text-muted-foreground" data-pdf-avoid-break>
                         {toneAnalysis.details}
                       </p>
                     )}
@@ -1047,6 +1086,7 @@ function SessionDetail({
                           {toneAnalysis.segments.map((seg, i) => (
                             <div
                               key={i}
+                              data-pdf-avoid-break
                               className="rounded-lg border p-3 space-y-1"
                             >
                               <div className="flex items-center justify-between">
@@ -1091,7 +1131,7 @@ function SessionDetail({
             {(keyInsights.length > 0 ||
               (summary.data?.themes && summary.data.themes.length > 0) ||
               sentimentData) && (
-              <div className="grid gap-6 md:grid-cols-3">
+              <div className="grid gap-6 md:grid-cols-3" data-pdf-avoid-break>
                 {keyInsights.length > 0 && (
                   <Card
                     className={
@@ -1181,7 +1221,7 @@ function SessionDetail({
               );
               if (!whiteboardMsgs || whiteboardMsgs.length === 0) return null;
               return (
-                <Card>
+                <Card data-pdf-avoid-break>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <PenLine className="h-4 w-4" />
@@ -1244,7 +1284,7 @@ function SessionDetail({
 
             {/* Anti-cheating integrity log */}
             {antiCheatingLog.length > 0 && (
-              <Card className="border-amber-200 dark:border-amber-900">
+              <Card className="border-amber-200 dark:border-amber-900" data-pdf-avoid-break>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-500" />
@@ -1320,7 +1360,7 @@ function SessionDetail({
               if (!codeMsgs || codeMsgs.length === 0) return null;
               return (
                 <Card>
-                  <CardHeader>
+                  <CardHeader data-pdf-avoid-break>
                     <CardTitle className="flex items-center gap-2">
                       <Code2 className="h-4 w-4" />
                       Code Snippets
@@ -1343,6 +1383,7 @@ function SessionDetail({
                       return (
                         <div
                           key={msg.id}
+                          data-pdf-avoid-break
                           className="overflow-hidden rounded-lg border bg-zinc-950"
                         >
                           <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900 px-3 py-1.5">
@@ -1380,8 +1421,8 @@ function SessionDetail({
               );
             })()}
 
-            {/* Audio Recording — hidden until audio is loadable */}
-            {summary.data?.audioRecordingUrl && (
+            {/* Audio Recording — hidden until audio is loadable, eliminated during PDF export */}
+            {!pdfCapture && summary.data?.audioRecordingUrl && (
               <Card className={cn(!audioCanPlay && "hidden")}>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -1401,8 +1442,9 @@ function SessionDetail({
               </Card>
             )}
 
-            {/* Screenshots */}
+            {/* Screenshots — eliminated during PDF export */}
             {(() => {
+              if (pdfCapture) return null;
               const screenshots = summary.data?.screenshots as
                 | {
                     url: string;
@@ -1514,37 +1556,36 @@ function SessionDetail({
               );
             })()}
 
-            {/* Transcript — collapsible (forced open during PDF export) */}
-            <Card>
-              <CardHeader
-                className="cursor-pointer select-none"
-                onClick={() => setTranscriptOpen((prev) => !prev)}
-              >
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2">
-                    <MessageCircle className="h-4 w-4" />
-                    Transcript
-                    <Badge variant="secondary" className="ml-1 font-normal">
-                      {summary.data?.messages.filter(
-                        (m: any) =>
-                          m.contentType !== "WHITEBOARD" &&
-                          (m.contentType as string) !== "CODE",
-                      ).length ?? 0}{" "}
-                      messages
-                    </Badge>
-                  </CardTitle>
-                  {!pdfCapture &&
-                    (transcriptOpen ? (
+            {/* Transcript — collapsible (hidden during PDF export) */}
+            {!pdfCapture && (
+              <Card>
+                <CardHeader
+                  className="cursor-pointer select-none"
+                  onClick={() => setTranscriptOpen((prev) => !prev)}
+                >
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="flex items-center gap-2">
+                      <MessageCircle className="h-4 w-4" />
+                      Transcript
+                      <Badge variant="secondary" className="ml-1 font-normal">
+                        {summary.data?.messages.filter(
+                          (m: any) =>
+                            m.contentType !== "WHITEBOARD" &&
+                            (m.contentType as string) !== "CODE",
+                        ).length ?? 0}{" "}
+                        messages
+                      </Badge>
+                    </CardTitle>
+                    {transcriptOpen ? (
                       <ChevronUp className="h-4 w-4 text-muted-foreground" />
                     ) : (
                       <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                    ))}
-                </div>
-              </CardHeader>
-              {(transcriptOpen || pdfCapture) && (
-                <CardContent>
-                  <div className={pdfCapture ? "space-y-4" : ""}>
-                    {!pdfCapture ? (
+                    )}
+                  </div>
+                </CardHeader>
+                {transcriptOpen && (
+                  <CardContent>
+                    <div>
                       <ScrollArea className="h-[500px]">
                         <div className="space-y-4 pr-4">
                           {summary.data?.messages.length === 0 && (
@@ -1626,70 +1667,11 @@ function SessionDetail({
                             })}
                         </div>
                       </ScrollArea>
-                    ) : (
-                      /* PDF capture mode: no ScrollArea, render all messages flat */
-                      <div className="space-y-4">
-                        {summary.data?.messages
-                          .filter(
-                            (m: any) =>
-                              m.contentType !== "WHITEBOARD" &&
-                              (m.contentType as string) !== "CODE",
-                          )
-                          .map((msg: any) => {
-                            const isUser = msg.role === "USER";
-                            const isChat = msg.transcription === "chat";
-                            return (
-                              <div
-                                key={msg.id}
-                                className={`flex gap-3 ${isUser ? "flex-row-reverse" : ""}`}
-                              >
-                                <div
-                                  className={`max-w-[75%] rounded-lg px-4 py-2.5 ${
-                                    isUser
-                                      ? "bg-primary text-primary-foreground"
-                                      : "bg-secondary-100 dark:bg-secondary text-secondary-900 dark:text-secondary-foreground"
-                                  }`}
-                                >
-                                  <div className="mb-1 flex items-center justify-between gap-3">
-                                    <span
-                                      className={`flex items-center gap-1 text-xs font-semibold ${isUser ? "text-primary-foreground/80" : "text-secondary-700 dark:text-secondary-300"}`}
-                                    >
-                                      {isUser ? (
-                                        isChat ? (
-                                          <MessageSquare className="h-3 w-3" />
-                                        ) : (
-                                          <Mic className="h-3 w-3" />
-                                        )
-                                      ) : (
-                                        <Volume2 className="h-3 w-3" />
-                                      )}
-                                      {isUser ? "Participant" : "Interviewer"}
-                                    </span>
-                                    <span
-                                      className={`text-[10px] ${isUser ? "text-primary-foreground/60" : "text-secondary-600 dark:text-secondary-400"}`}
-                                    >
-                                      {new Date(
-                                        msg.timestamp,
-                                      ).toLocaleTimeString(undefined, {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        second: "2-digit",
-                                      })}
-                                    </span>
-                                  </div>
-                                  <p className="text-sm leading-relaxed">
-                                    {msg.content}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })}
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              )}
-            </Card>
+                    </div>
+                  </CardContent>
+                )}
+              </Card>
+            )}
           </div>
         </>
       )}
