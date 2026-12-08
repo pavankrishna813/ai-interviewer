@@ -258,10 +258,20 @@ function buildSystemPrompt(ctx: InterviewContext, startIdx: number): string {
   const sorted = ctx.questions.sort((a, b) => a.order - b.order);
   const effectiveTotal = ctx.dynamicQuestions ? Math.max(7, sorted.length) : sorted.length;
   const targetMinutesPerQuestion = Math.max(2, Math.round((ctx.durationMinutes ?? 20) / Math.max(1, effectiveTotal)));
+  const dynamicStyles = [
+    "real-world production debugging scenarios",
+    "architecture & trade-off comparisons",
+    "edge-case & failure-mode analysis",
+    "hands-on implementation & refactoring",
+    "system scalability & performance bottlenecks",
+    "security & data-integrity scenarios",
+  ];
+  const shuffledStyles = [...dynamicStyles].sort(() => Math.random() - 0.5).slice(0, 3).join(", ");
+  const sessionSeed = Math.random().toString(36).slice(2, 8);
   const dynamicModeNote = ctx.dynamicQuestions
     ? (isZh
-        ? `\n\n## 动态AI出题模式（已启用）\n- 本场面试共有 ${effectiveTotal} 个主题模块。不要机械照搬固定题库，请根据岗位“${ctx.title}”、面试目标和候选人的实时回答，**现场原创、不重复的面试问题**。\n- 确保每位候选人遇到的具体问题都各不相同；如果涉及编程题，仅使用标准库（Python 仅用标准库）及支持执行的语言（python/javascript/typescript/cpp/c/java/go/rust/sql/bash）。\n`
-        : `\n\n## DYNAMIC AI QUESTION MODE (ACTIVE)\n- This interview has ${effectiveTotal} topic slots. Instead of reading a fixed script, **invent fresh, unique, non-repeating questions on the fly** tailored to the role ("${ctx.title}"), objective, and the candidate's live answers so no two candidates get the same interview.\n- Start with a warm-up/background question (Slot 1), probe core technical & scenario skills (Slots 2-${effectiveTotal - 1}), and finish with an open wrap-up (Slot ${effectiveTotal}).\n- If you give a coding challenge, ONLY use supported languages (python with standard library only, javascript, typescript, cpp, c, java, go, rust, sql, bash).\n`)
+        ? `\n\n## 动态AI出题模式（已启用 | 会话种子: ${sessionSeed}）\n- 本场面试共有 ${effectiveTotal} 个主题模块。所有问题必须**严格围绕岗位“${ctx.title}”、面试目标及评估维度**，绝不偏离考核要求。\n- 在覆盖相同核心技能的前提下，请结合本场侧重角度（${shuffledStyles}）**现场原创、不重复的面试问题**，避免千篇一律的教科书式提问。\n- 如果涉及编程题，仅使用支持执行的语言（python 仅用标准库、javascript、typescript、cpp、c、java、go、rust、sql、bash）。\n`
+        : `\n\n## DYNAMIC AI QUESTION MODE (ACTIVE | Session Seed: ${sessionSeed})\n- This interview has ${effectiveTotal} topic slots. Every question MUST **strictly stay aligned with the role ("${ctx.title}"), objective, and required assessment criteria**—never drift off-topic.\n- While covering all required skills, **invent fresh, unique, non-repeating questions** using these angles for this session: ${shuffledStyles}. Avoid generic textbook phrasing so no two candidates get identical questions.\n- Start with a warm-up/background question (Slot 1), probe core required skills & scenarios (Slots 2-${effectiveTotal - 1}), and finish with an open wrap-up (Slot ${effectiveTotal}).\n- If you give a coding challenge, ONLY use supported languages (python with standard library only, javascript, typescript, cpp, c, java, go, rust, sql, bash).\n`)
     : "";
 
   let maxFollowUps: number;
