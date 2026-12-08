@@ -67,6 +67,7 @@ function createOps() {
       },
       async updateSession(sessionId: string, payload: Record<string, unknown>) {
         updatedSessions.push({ sessionId, payload });
+        return true;
       },
       async generateSummary(...args: unknown[]) {
         summaryCalls.push(args);
@@ -93,6 +94,25 @@ test("handleVoiceSave rejects missing session ids", async () => {
   assert.deepEqual(result.body, { error: "Missing sessionId" });
   assert.equal(updatedSessions.length, 0);
   assert.equal(insertedMessages.length, 0);
+});
+
+test("only the request that completes the session starts report generation", async () => {
+  const { ops, summaryCalls } = createOps();
+  let completed = false;
+  ops.updateSession = async () => {
+    if (completed) return false;
+    completed = true;
+    return true;
+  };
+
+  const payload = { sessionId: "session-1", complete: true };
+  const results = await Promise.all([
+    handleVoiceSave(payload, ops),
+    handleVoiceSave(payload, ops),
+  ]);
+
+  assert.deepEqual(results.map(({ status }) => status), [200, 200]);
+  assert.equal(summaryCalls.length, 1);
 });
 
 test("handleVoiceSave inserts mapped text messages before updating completion state", async () => {

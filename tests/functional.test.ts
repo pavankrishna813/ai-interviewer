@@ -60,7 +60,8 @@ async function waitForHttp(url: string, timeoutMs = 60_000): Promise<void> {
 }
 
 function startAppServer(port: number): ChildProcess {
-  const child = spawn("npx", ["next", "dev", "--port", String(port)], {
+  const nextCli = resolve(APP_CWD, "node_modules", "next", "dist", "bin", "next");
+  const child = spawn(process.execPath, [nextCli, "dev", "--port", String(port)], {
     cwd: APP_CWD,
     env: {
       ...process.env,
@@ -142,7 +143,10 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${port}`;
   serverProcess = startAppServer(port);
   await waitForHttp(`${baseUrl}/login`);
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+  });
 });
 
 after(async () => {
@@ -235,6 +239,7 @@ test("English interviews try the voice relay first and fail over to OpenAI", asy
   const page = await context.newPage();
   await page.goto(
     `${baseUrl}/functional-tests/voice?language=en&scenario=english-failover`,
+    { timeout: 60_000 },
   );
   await waitForCondition(
     async () =>
@@ -280,7 +285,7 @@ test("Chinese interviews also try the voice relay first and fail over to OpenAI"
   await context.close();
 });
 
-test("voice completion shows the farewell, waits for final save, and only then notifies the parent", async () => {
+test("voice completion shows the farewell and retries a failed save before notifying the parent", async () => {
   const context = await browser.newContext({ locale: "en-US" });
   const page = await context.newPage();
   let resolveSave: (() => void) | null = null;
@@ -291,15 +296,17 @@ test("voice completion shows the farewell, waits for final save, and only then n
     await new Promise<void>((resolve) => {
       resolveSave = resolve;
     });
+    const saved = saveBodies.length > 1;
     await route.fulfill({
-      status: 200,
+      status: saved ? 200 : 503,
       contentType: "application/json",
-      body: JSON.stringify({ ok: true }),
+      body: JSON.stringify({ ok: saved }),
     });
   });
 
   await page.goto(
     `${baseUrl}/functional-tests/voice?language=en&scenario=farewell-complete`,
+    { timeout: 60_000 },
   );
   await waitForCondition(
     async () =>
@@ -339,7 +346,20 @@ test("voice completion shows the farewell, waits for final save, and only then n
   const fn = resolveSave as (() => void) | null;
   if (fn) fn();
 
-  await delay(500);
+  await page.getByRole("button", { name: "Retry save" }).click();
+  assert.equal(await page.getByTestId("parent-complete").textContent(), "false");
+  await waitForCondition(
+    async () => saveBodies.length === 2,
+    5_000,
+    "Expected a retry after the failed save",
+  );
+  assert.deepEqual(saveBodies[1], savePayload);
+  (resolveSave as (() => void) | null)?.();
+  await waitForCondition(
+    async () => (await page.getByTestId("parent-complete").textContent()) === "true",
+    5_000,
+    "Expected completion after the successful retry",
+  );
   assert.equal(await page.getByTestId("parent-complete").textContent(), "true");
   assert.equal(
     ((await page.locator("body").textContent()) ?? "").includes("Thank you!"),

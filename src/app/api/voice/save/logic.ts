@@ -1,6 +1,7 @@
 export type VoiceSavePayload = {
   sessionId?: string;
   messages?: Array<{
+    id?: string;
     role: string;
     content: string;
     questionId?: string;
@@ -87,6 +88,7 @@ export type VoiceSaveOps = {
   insertMessages: (
     sessionId: string,
     messages: NonNullable<VoiceSavePayload["messages"]>,
+    complete?: boolean,
   ) => Promise<void>;
   loadSessionForCompletion: (
     sessionId: string,
@@ -96,7 +98,7 @@ export type VoiceSaveOps = {
   updateSession: (
     sessionId: string,
     payload: Record<string, unknown>,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   generateSummary: (
     sessionId: string,
     interviewTitle: string,
@@ -124,7 +126,7 @@ export async function handleVoiceSave(
 
   try {
     if (messages && Array.isArray(messages) && messages.length > 0) {
-      await ops.insertMessages(sessionId, messages);
+      await ops.insertMessages(sessionId, messages, complete);
     }
 
     if (complete) {
@@ -140,12 +142,14 @@ export async function handleVoiceSave(
         const now = ops.now();
         const duration = Math.round((now.getTime() - actualStart) / 1000);
 
-        await ops.updateSession(sessionId, {
+        const completed = await ops.updateSession(sessionId, {
           status: "COMPLETED" as const,
           completedAt: now.toISOString(),
           startedAt: new Date(actualStart).toISOString(),
           totalDurationSeconds: duration,
         });
+
+        if (!completed) return { status: 200, body: { ok: true } };
 
         ops.log.info(`Session ${sessionId} marked COMPLETED (${duration}s)`);
 
@@ -162,6 +166,8 @@ export async function handleVoiceSave(
           .catch((err) => {
             ops.log.error("Background summary generation failed:", err);
           });
+      } else {
+        return { status: 404, body: { error: "Session not found" } };
       }
     } else if (typeof currentQuestionIndex === "number") {
       const session = await ops.loadSessionForProgress(sessionId);

@@ -5,25 +5,33 @@ import { getProvider, REPORT_MODEL } from "@/lib/ai/registry";
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
+import { createHash, randomUUID } from "node:crypto";
 import { handleVoiceSave, type CompletionSession, type ProgressSession, type VoiceSaveOps, type VoiceSavePayload } from "./logic";
 
 const log = createLogger("api/voice/save");
 const voiceSaveOps: VoiceSaveOps = {
-  async insertMessages(sessionId, messages) {
-    await supabaseAdmin.from("messages").insert(
-      messages.map((m) => ({
-        sessionId,
-        role: m.role === "user" ? ("USER" as const) : ("ASSISTANT" as const),
-        content: m.content,
-        contentType: "TEXT" as const,
-        questionId: m.questionId || null,
-        wordCount: m.content.split(/\s+/).length,
-        transcription: m.source === "chat" ? "chat" : null,
-      })),
-    );
+  async insertMessages(sessionId, messages, complete) {
+    const legacyBatch = complete && messages.some((message) => !message.id)
+      ? JSON.stringify([sessionId, messages])
+      : null;
+    const rows = messages.map((message, index) => ({
+      id: message.id ?? (legacyBatch ? legacyMessageId(legacyBatch, index) : randomUUID()),
+      sessionId,
+      role: message.role === "user" ? ("USER" as const) : ("ASSISTANT" as const),
+      content: message.content,
+      contentType: "TEXT" as const,
+      questionId: message.questionId || null,
+      wordCount: message.content.split(/\s+/).length,
+      transcription: message.source === "chat" ? "chat" : null,
+    }));
+    const { error } = await supabaseAdmin.from("messages").upsert(rows, {
+      onConflict: "id",
+      ignoreDuplicates: true,
+    });
+    if (error) throw error;
   },
   async loadSessionForCompletion(sessionId) {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("sessions")
       .select(
         `*, interview:interviews!inner(title, objective, language, userId, projectId, assessmentCriteria, questions(text, order, type))`,
@@ -33,23 +41,25 @@ const voiceSaveOps: VoiceSaveOps = {
         referencedTable: "interviews.questions",
         ascending: true,
       })
-      .single();
+      .maybeSingle();
 
+    if (error) throw error;
     return (data as CompletionSession | null) ?? null;
   },
   async loadFirstMessageTimestamp(sessionId) {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("messages")
       .select("timestamp")
       .eq("sessionId", sessionId)
       .order("timestamp", { ascending: true })
       .limit(1)
-      .single();
+      .maybeSingle();
 
+    if (error) throw error;
     return (data?.timestamp as string | undefined) ?? null;
   },
   async loadSessionForProgress(sessionId) {
-    const { data } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("sessions")
       .select(`*, interview:interviews!inner(questions(*))`)
       .eq("id", sessionId)
@@ -57,17 +67,28 @@ const voiceSaveOps: VoiceSaveOps = {
         referencedTable: "interviews.questions",
         ascending: true,
       })
-      .single();
+      .maybeSingle();
 
+    if (error) throw error;
     return (data as ProgressSession | null) ?? null;
   },
   async updateSession(sessionId, payload) {
-    await supabaseAdmin.from("sessions").update(payload).eq("id", sessionId);
+    const query = supabaseAdmin.from("sessions").update(payload).eq("id", sessionId);
+    if (payload.status === "COMPLETED") query.neq("status", "COMPLETED");
+    const { data, error } = await query.select("id").maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
   },
   generateSummary,
   log,
   now: () => new Date(),
 };
+
+// Older clients omit IDs. Identical final payloads still need stable row IDs.
+function legacyMessageId(batch: string, index: number): string {
+  const hex = createHash("sha256").update(batch).update(String(index)).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /**
  * POST /api/voice/save

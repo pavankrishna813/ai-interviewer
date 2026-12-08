@@ -419,6 +419,7 @@ export function VoiceInterface({
   );
   const [error, setError] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
+  const [completionSaveFailed, setCompletionSaveFailed] = useState(false);
   const [locallyCompleted, setLocallyCompleted] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [isStartingInterview, setIsStartingInterview] = useState(false);
@@ -1358,6 +1359,7 @@ export function VoiceInterface({
     voice.stopListening();
 
     setIsSaving(true);
+    setCompletionSaveFailed(false);
 
     try {
       // 1. Kick off recording stop and S3 upload immediately in the background
@@ -1389,18 +1391,21 @@ export function VoiceInterface({
       })();
 
       // 2. Concurrently save drawings, code snippets, disconnect voice relay, and complete S3 recording upload
-      await Promise.allSettled([
+      const [, , voiceSave] = await Promise.allSettled([
         withTimeout(saveAllDrawings(), 5000, "save drawings"),
         withTimeout(saveAllCodeSnippets(), 5000, "save code snippets"),
-        withTimeout(voice.disconnect(), 6000, "voice disconnect"),
+        voice.disconnect(),
         stopRecordingTask,
       ]);
-    } catch (err) {
-      console.error("[voice] Failed to end interview cleanly:", err);
-    } finally {
-      setIsSaving(false);
+      if (voiceSave.status === "rejected") throw voiceSave.reason;
       setLocallyCompleted(true);
       onComplete?.();
+    } catch (err) {
+      console.error("[voice] Failed to end interview cleanly:", err);
+      setCompletionSaveFailed(true);
+      endingRef.current = false;
+    } finally {
+      setIsSaving(false);
     }
   }, [saveAllDrawings, saveAllCodeSnippets, recording, sessionId, voice, onComplete]);
 
@@ -1475,7 +1480,7 @@ export function VoiceInterface({
 
   // Auto-complete interview strictly after assistant audio playback has completely finished
   useEffect(() => {
-  if (locallyCompleted || voice.isSpeaking) return;
+  if (endingRef.current || completionSaveFailed || locallyCompleted || voice.isSpeaking) return;
 
   if (voice.isInterviewComplete || farewellReadyToClose) {
     const timer = setTimeout(() => {
@@ -1483,7 +1488,7 @@ export function VoiceInterface({
     }, 2000);
     return () => clearTimeout(timer);
   }
-}, [voice.isInterviewComplete, farewellReadyToClose, voice.isSpeaking, locallyCompleted]);
+}, [voice.isInterviewComplete, farewellReadyToClose, voice.isSpeaking, locallyCompleted, completionSaveFailed]);
 const completionScreen = (
   <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
     <Card className="w-full max-w-md">
@@ -1676,13 +1681,19 @@ useEffect(() => {
 return shouldShowCompletionScreen ? completionScreen : (
   <div className="relative flex h-screen flex-col overflow-hidden bg-background">
     {/* Saving overlay */}
-    {isSaving && (
+    {(isSaving || completionSaveFailed) && (
       <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        <p className="mt-4 text-lg font-medium">Saving interview data...</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          This will only take a moment.
-        </p>
+        {isSaving ? (
+          <>
+            <Loader2 className="h-10 w-10 animate-spin text-primary" />
+            <p className="mt-4 text-lg font-medium" role="status">Saving interview data...</p>
+          </>
+        ) : (
+          <>
+            <p className="text-lg font-medium" role="alert">Your interview could not be saved.</p>
+            <Button className="mt-4" onClick={handleEndInterview}>Retry save</Button>
+          </>
+        )}
       </div>
     )}
 

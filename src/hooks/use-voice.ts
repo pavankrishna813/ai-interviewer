@@ -77,6 +77,7 @@ interface VoiceState {
 }
 
 interface TrackedMessage {
+  id?: string;
   role: "user" | "assistant";
   content: string;
   source?: "voice" | "chat";
@@ -191,6 +192,7 @@ export function useVoice({
   );
   const isListeningRef = useRef(false);
   const trackedMessagesRef = useRef<TrackedMessage[]>([]);
+  const progressSaveRef = useRef<Promise<void>>(Promise.resolve());
   const micHoldUntilRef = useRef(0);
   const bargeInFramesRef = useRef(0);
 
@@ -588,9 +590,6 @@ export function useVoice({
         await audioContextRef.current.resume();
       }
 
-      // Reset tracked messages
-      trackedMessagesRef.current = [];
-
       relayConnectorRef.current?.close();
 
       const targets = buildRelayTargets({
@@ -673,6 +672,24 @@ export function useVoice({
 
   /** Save accumulated messages to the server (incremental, non-completing).
    *  Called on each question transition so progress is not lost. */
+  const persistVoiceMessages = useCallback(async (progress: { currentQuestionIndex: number } | { complete: true }) => {
+    const messages = [...trackedMessagesRef.current];
+    for (const message of messages) {
+      message.id ??= crypto.randomUUID();
+    }
+
+    const response = await fetch("/api/voice/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, messages, ...progress }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`Voice save failed (HTTP ${response.status})`);
+
+    // New relay messages may have arrived while the request was in flight.
+    trackedMessagesRef.current.splice(0, messages.length);
+  }, [sessionId]);
+
   const saveProgress = useCallback(
     async (currentQuestionIndex: number) => {
       // Flush any remaining ASR buffer (chatBuffer is already cleared
@@ -683,25 +700,12 @@ export function useVoice({
         asrBufferRef.current = "";
       }
 
-      const messages = [...trackedMessagesRef.current];
-      trackedMessagesRef.current = []; // clear so next question starts fresh
-
-      if (messages.length === 0 && typeof currentQuestionIndex !== "number") return;
-
-      try {
-        await fetch("/api/voice/save", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId, messages, currentQuestionIndex }),
-        });
-        log.info(
-          `Progress saved: ${messages.length} msgs, Q${currentQuestionIndex + 1}`
-        );
-      } catch (err) {
-        log.error("Failed to save progress:", err);
-      }
+      progressSaveRef.current = progressSaveRef.current
+        .then(() => persistVoiceMessages({ currentQuestionIndex }))
+        .catch((err) => log.error("Failed to save progress:", err));
+      await progressSaveRef.current;
     },
-    [sessionId]
+    [persistVoiceMessages]
   );
 
   /** Handle JSON messages from relay */
@@ -1534,27 +1538,10 @@ export function useVoice({
       chatBufferRef.current = "";
     }
 
-    const messages = trackedMessagesRef.current;
-    if (messages.length === 0 && !sessionId) return;
-
-    log.info(
-      `Saving ${messages.length} remaining messages and completing session`
-    );
-
-    try {
-      await fetch("/api/voice/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId,
-          messages,
-          complete: true,
-        }),
-      });
-    } catch (err) {
-      log.error("Failed to save voice data:", err);
-    }
-  }, [sessionId]);
+    if (!sessionId) return;
+    await progressSaveRef.current;
+    await persistVoiceMessages({ complete: true });
+  }, [persistVoiceMessages, sessionId]);
 
   /** Disconnect, save messages, and clean up everything */
   const disconnect = useCallback(async () => {
