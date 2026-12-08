@@ -8,6 +8,7 @@ import { IntervieweeTourOverlay } from "@/components/session/interviewee-tour-ov
 import { IntervieweeTourProvider } from "@/components/session/interviewee-tour-provider";
 import { PreparingScreen } from "@/components/session/preparing-screen";
 import { Card, CardContent } from "@/components/ui/card";
+import { sampleInterviewQuestions } from "@/lib/interview/question-sampler";
 import type { InterviewContext } from "@/hooks/use-voice";
 import { trpc } from "@/lib/trpc/client";
 import { CheckCircle2 } from "lucide-react";
@@ -54,6 +55,11 @@ export default function SlugSessionPage() {
   }, [sidParam, slug]);
 
   const interview = trpc.interview.getBySlug.useQuery({ slug }, { retry: false });
+  const sampledQuestions = useMemo(
+    () => sampleInterviewQuestions(interview.data?.questions ?? [], 7),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [interview.data?.id],
+  );
   const session = trpc.session.getById.useQuery(
     { id: sessionId! },
     { enabled: !!sessionId, retry: false },
@@ -208,13 +214,14 @@ export default function SlugSessionPage() {
       language: interview.data.language,
       followUpDepth: interview.data.followUpDepth,
       startQuestionIndex: isResuming ? resumeQuestionIndex : undefined,
-      questions: interview.data.questions.map((q: any) => ({
+      dynamicQuestions: Boolean((interview.data.customBranding as Record<string, unknown> | null)?.dynamicQuestions),
+      questions: sampledQuestions.map((q: any, idx: number) => ({
         text: q.text,
         type: q.type,
         description: q.description,
         options: q.options,
         starterCode: q.starterCode as { language: string; code: string } | null,
-        order: q.order,
+        order: idx,
       })),
     };
 
@@ -247,8 +254,9 @@ export default function SlugSessionPage() {
         sessionId={sessionId!}
         interview={{
           ...interview.data,
-          questions: interview.data.questions.map((q: any) => ({
+          questions: sampledQuestions.map((q: any, idx: number) => ({
             ...q,
+            order: idx,
             starterCode: q.starterCode as { language: string; code: string } | null,
           })),
         }}

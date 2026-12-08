@@ -113,12 +113,11 @@ export function buildSummaryPrompt(
      * 10: Exceptional: Deep architectural insight, edge case anticipation, industry best practices.\n`
       : "";
 
-  const questionEvalJsonField =
-    questions && questions.length > 0
-      ? `,
+  const questionEvalJsonField = `,
+  - Include 1-4 "questionEvaluations" ONLY for questions that were actually asked by the interviewer in the CONVERSATION transcript (do NOT include unasked questions from any larger question bank as NO_RESPONSE). For Dynamic AI interviews, extract the exact questions asked in the CONVERSATION.
   "questionEvaluations": [
     {
-      "question": "the interview question text",
+      "question": "the exact interview question text asked in the conversation",
       "score": 8,
       "status": "ANSWERED",
       "evidence": "verbatim quote or concrete points stated by the participant",
@@ -126,8 +125,7 @@ export function buildSummaryPrompt(
       "highlights": ["specific strength or notable point from actual response"],
       "improvements": ["concrete area where the response could be improved"]
     }
-  ]`
-      : "";
+  ]`;
 
   // ── Language instruction ───────────────────────────────────────
   const langKey = getLanguageKey(language ?? undefined);

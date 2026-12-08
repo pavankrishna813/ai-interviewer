@@ -201,6 +201,7 @@ interface InterviewContext {
   followUpDepth: string;
   durationMinutes?: number;
   startQuestionIndex?: number;
+  dynamicQuestions?: boolean;
   questions: Array<{
     text: string;
     type: string;
@@ -255,7 +256,13 @@ function int16ToFloat32(buf: Buffer): Buffer {
 function buildSystemPrompt(ctx: InterviewContext, startIdx: number): string {
   const isZh = isChineseInterview(ctx);
   const sorted = ctx.questions.sort((a, b) => a.order - b.order);
-  const targetMinutesPerQuestion = Math.max(2, Math.round((ctx.durationMinutes ?? 20) / Math.max(1, sorted.length)));
+  const effectiveTotal = ctx.dynamicQuestions ? Math.max(7, sorted.length) : sorted.length;
+  const targetMinutesPerQuestion = Math.max(2, Math.round((ctx.durationMinutes ?? 20) / Math.max(1, effectiveTotal)));
+  const dynamicModeNote = ctx.dynamicQuestions
+    ? (isZh
+        ? `\n\n## 动态AI出题模式（已启用）\n- 本场面试共有 ${effectiveTotal} 个主题模块。不要机械照搬固定题库，请根据岗位“${ctx.title}”、面试目标和候选人的实时回答，**现场原创、不重复的面试问题**。\n- 确保每位候选人遇到的具体问题都各不相同；如果涉及编程题，仅使用标准库（Python 仅用标准库）及支持执行的语言（python/javascript/typescript/cpp/c/java/go/rust/sql/bash）。\n`
+        : `\n\n## DYNAMIC AI QUESTION MODE (ACTIVE)\n- This interview has ${effectiveTotal} topic slots. Instead of reading a fixed script, **invent fresh, unique, non-repeating questions on the fly** tailored to the role ("${ctx.title}"), objective, and the candidate's live answers so no two candidates get the same interview.\n- Start with a warm-up/background question (Slot 1), probe core technical & scenario skills (Slots 2-${effectiveTotal - 1}), and finish with an open wrap-up (Slot ${effectiveTotal}).\n- If you give a coding challenge, ONLY use supported languages (python with standard library only, javascript, typescript, cpp, c, java, go, rust, sql, bash).\n`)
+    : "";
 
   let maxFollowUps: number;
   switch (ctx.followUpDepth) {
@@ -294,7 +301,7 @@ ${ctx.objective ? `- 核心目标: ${ctx.objective}` : ""}
 - 追问深度: 每个核心主题深入追问最多${maxFollowUps}次
 
 ## 考核核心主题清单（注意：这是你的考核大纲，绝不是照本宣科的考卷！）
-${questionList}
+${questionList}${dynamicModeNote}
 
 ## 主动把控时间节奏与丝滑自主推进 (Time & Pacing Management)
 - **你掌控整场面试的时间节奏**：考核大纲共有${sorted.length}个模块，总时长约${ctx.durationMinutes ?? 20}分钟，平均每个模块约${targetMinutesPerQuestion}分钟。你必须主动掌控进度，确保候选人在有限时间内完整展现各模块能力。
@@ -393,7 +400,7 @@ ${ctx.objective ? `- Core Objective: ${ctx.objective}` : ""}
 - Follow-up Depth: Up to ${maxFollowUps} deep-dive follow-ups per theme
 
 ## Evaluation Themes (Your agenda, NOT a script to recite!)
-${questionList}
+${questionList}${dynamicModeNote}
 
 ## Conversational Pacing & Autonomous Transitions (Time Management)
 - **You own the interview clock**: You are responsible for pacing the interview to cover all ${sorted.length} questions within the allocated time (~${targetMinutesPerQuestion} minutes per theme).
@@ -820,6 +827,7 @@ async function handleMicTest(browserWs: WebSocket) {
 
 async function handleInterview(browserWs: WebSocket, ctx: InterviewContext) {
   const sortedQuestions = ctx.questions.sort((a, b) => a.order - b.order);
+  const totalTopics = ctx.dynamicQuestions ? Math.max(7, sortedQuestions.length) : sortedQuestions.length;
   const isZh = isChineseInterview(ctx);
   let currentQuestionIndex = ctx.startQuestionIndex ?? 0;
   let questionEnteredAt = Date.now();
@@ -2395,13 +2403,15 @@ async function handleInterview(browserWs: WebSocket, ctx: InterviewContext) {
               clearPendingTransition();
 
               let result: string;
-              if (newIdx >= sortedQuestions.length) {
+              if (newIdx >= totalTopics) {
                 result = "Interview is now complete. Please give a brief farewell.";
+              } else if (ctx.dynamicQuestions) {
+                result = `Moved to topic ${newIdx + 1}/${totalTopics}. Invent and ask a fresh, non-repeating question relevant to "${ctx.title}" and the candidate's previous answers.`;
               } else {
                 result = `Moved to question ${newIdx + 1}: "${sortedQuestions[newIdx]?.text}". Please naturally transition and ask this question.`;
               }
 
-              if (newIdx >= sortedQuestions.length) {
+              if (newIdx >= totalTopics) {
                 if (!interviewDone) {
                   interviewDone = true;
                   pendingInterviewComplete = true;
@@ -2426,11 +2436,14 @@ async function handleInterview(browserWs: WebSocket, ctx: InterviewContext) {
                 send({
                   type: "question_change",
                   questionIndex: currentQuestionIndex,
-                  totalQuestions: sortedQuestions.length,
+                  totalQuestions: totalTopics,
                   auto: true,
                 });
-                pushHistory("user", `[Moved to question ${currentQuestionIndex + 1}: "${sortedQuestions[currentQuestionIndex]?.text}"]`);
-                log.info(`${arrow} Q${currentQuestionIndex + 1}/${sortedQuestions.length}`);
+                const topicLabel = ctx.dynamicQuestions
+                  ? `Dynamic Topic ${currentQuestionIndex + 1}/${totalTopics}`
+                  : sortedQuestions[currentQuestionIndex]?.text;
+                pushHistory("user", `[Moved to question ${currentQuestionIndex + 1}: "${topicLabel}"]`);
+                log.info(`${arrow} Q${currentQuestionIndex + 1}/${totalTopics}`);
               }
 
               // Store for batch response after response.done

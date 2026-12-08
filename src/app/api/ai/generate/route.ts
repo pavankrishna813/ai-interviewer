@@ -25,13 +25,14 @@ export async function POST(req: Request) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
-  const { description, durationMinutes, language, jobDescription, resumeText } = await req.json();
+  const { description, durationMinutes, language, jobDescription, resumeText, questionCount } = await req.json();
   if (!description) {
     return new Response(JSON.stringify({ error: "Description is required" }), { status: 400 });
   }
 
+  const clampedQuestionCount = Math.min(50, Math.max(5, Number(questionCount) || 30));
   const provider = getProvider(GENERATOR_MODEL);
-  const messages = buildGeneratorPrompt(description, durationMinutes, language, jobDescription, resumeText);
+  const messages = buildGeneratorPrompt(description, durationMinutes, language, jobDescription, resumeText, clampedQuestionCount);
 
   const encoder = new TextEncoder();
   const sse = (obj: Record<string, unknown>) =>
@@ -64,7 +65,7 @@ export async function POST(req: Request) {
         for await (const chunk of provider.streamResponse({
           messages,
           temperature: 0.7,
-          maxTokens: 8192,
+          maxTokens: 16384,
           model: GENERATOR_MODEL,
         })) {
           let remaining = chunk;
@@ -121,6 +122,67 @@ export async function POST(req: Request) {
 
         if (!generated) {
           throw lastError ?? new Error("Failed to parse AI response after retries");
+        }
+
+        // Ensure exact requested question count (top up in a loop if LLM returned fewer, slice if more)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const genObj = generated as { questions?: any[] };
+        let topUpAttempts = 0;
+        while (
+          Array.isArray(genObj.questions) &&
+          genObj.questions.length < clampedQuestionCount &&
+          topUpAttempts < 3
+        ) {
+          topUpAttempts += 1;
+          const missing = clampedQuestionCount - genObj.questions.length;
+          enqueue(sse({ type: "status", message: `Adding ${missing} more questions to reach ${clampedQuestionCount}…` }));
+          try {
+            const existingTexts = genObj.questions.map((q) => q.text).slice(-35).join(" | ");
+            let topUpRaw = "";
+            for await (const chunk of provider.streamResponse({
+              messages: [
+                {
+                  role: "system",
+                  content: `Generate exactly ${missing} MORE unique interview questions for: "${description}". Do NOT repeat these existing questions: ${existingTexts}. Return ONLY valid JSON: { "questions": [ ... ] } using the exact same question schema (text, type, description, timeLimitSeconds, isRequired, options, followUpPrompts, starterCode). "type" MUST be strictly one of: "OPEN_ENDED", "SINGLE_CHOICE", "MULTIPLE_CHOICE", "CODING", "WHITEBOARD", "RESEARCH". Use only supported coding languages (python stdlib only, javascript, typescript, cpp, c, java, go, rust, sql, bash).`,
+                },
+                { role: "user", content: `Generate ${missing} additional unique questions.` },
+              ],
+              temperature: 0.7,
+              maxTokens: 8192,
+              model: GENERATOR_MODEL,
+            })) {
+              topUpRaw += chunk;
+            }
+            const topUpParsed = parseJsonSafe(topUpRaw) as { questions?: unknown[] };
+            if (Array.isArray(topUpParsed?.questions) && topUpParsed.questions.length > 0) {
+              genObj.questions.push(...topUpParsed.questions);
+            } else {
+              break;
+            }
+          } catch (topUpErr) {
+            log.warn("Question top-up failed, returning partial count:", topUpErr);
+            break;
+          }
+        }
+        if (Array.isArray(genObj.questions)) {
+          if (genObj.questions.length > clampedQuestionCount) {
+            genObj.questions = genObj.questions.slice(0, clampedQuestionCount);
+          }
+          const VALID_TYPES = new Set([
+            "OPEN_ENDED",
+            "SINGLE_CHOICE",
+            "MULTIPLE_CHOICE",
+            "CODING",
+            "WHITEBOARD",
+            "RESEARCH",
+          ]);
+          genObj.questions = genObj.questions.map((q) => {
+            const upperType = String(q?.type || "").toUpperCase().trim();
+            return {
+              ...q,
+              type: VALID_TYPES.has(upperType) ? upperType : "OPEN_ENDED",
+            };
+          });
         }
 
         enqueue(sse({ type: "done", data: generated }));

@@ -166,9 +166,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Assess ",
       h("Senior Software Engineer"),
-      " candidates with ",
-      h("8"),
-      " questions covering ",
+      " candidates covering ",
       h("open-ended, coding, multiple-choice, and whiteboard"),
       " types, focusing on ",
       h("practical problem-solving and technical depth"),
@@ -181,9 +179,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Conduct a ",
       h("behavioral interview"),
-      " with ",
-      h("6"),
-      " questions mixing ",
+      " mixing ",
       h("open-ended and single-choice"),
       " formats to evaluate ",
       h("leadership, teamwork, and conflict resolution"),
@@ -196,9 +192,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Conduct ",
       h("user research interviews"),
-      " with ",
-      h("6"),
-      " ",
+      " using ",
       h("open-ended"),
       " questions to understand ",
       h("product usage patterns, pain points, and unmet user needs"),
@@ -211,9 +205,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Design a ",
       h("screening call"),
-      " with ",
-      h("5"),
-      " questions mixing ",
+      " mixing ",
       h("open-ended, single-choice, and coding"),
       " to quickly evaluate ",
       h("technical fundamentals and communication skills"),
@@ -226,9 +218,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Design a ",
       h("case study interview"),
-      " with ",
-      h("4"),
-      " questions including ",
+      " including ",
       h("whiteboard, multiple-choice, and open-ended"),
       " problem analysis.",
     ],
@@ -239,9 +229,7 @@ const PROMPT_TEMPLATES: PromptTemplate[] = [
     segments: [
       "Conduct an ",
       h("expert interview"),
-      " with ",
-      h("5"),
-      " ",
+      " using ",
       h("open-ended and research"),
       " questions to explore ",
       h("domain expertise, industry trends, and strategic recommendations"),
@@ -261,6 +249,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
   const [hlRanges, setHlRanges] = useState<HLRange[]>([]);
   const prevDescRef = useRef("");
   const [duration, setDuration] = useState("20");
+  const [questionCount, setQuestionCount] = useState("30");
   const [chatEnabled, setChatEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [videoEnabled, setVideoEnabled] = useState(true);
@@ -444,6 +433,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
         body: JSON.stringify({
           description,
           durationMinutes: Number(duration) || 20,
+          questionCount: Math.min(50, Math.max(5, Number(questionCount) || 30)),
           language: LANGUAGES.find((l) => l.value === language)?.label ?? language,
           organizationId: currentOrg?.id,
           projectId,
@@ -923,6 +913,27 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
               />
             </div>
             <div className="space-y-2">
+              <Label htmlFor="questionCount">Questions (5–50)</Label>
+              <Input
+                id="questionCount"
+                type="number"
+                min={5}
+                max={50}
+                value={questionCount}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "") {
+                    setQuestionCount("");
+                    return;
+                  }
+                  const num = Number(val);
+                  if (!Number.isNaN(num)) {
+                    setQuestionCount(String(Math.min(50, num)));
+                  }
+                }}
+              />
+            </div>
+            <div className="space-y-2">
               <Label>Language</Label>
               <Select value={language} onValueChange={setLanguage}>
                 <SelectTrigger>
@@ -1077,7 +1088,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
       </Card>
 
       {/* Streaming display (generation only — refine stream is rendered inside the result card) */}
-      {generating && (thinkingText || contentText) && (
+      {generating && thinkingText && (
         <Card className="border-dashed">
           <CardContent className="space-y-3 pt-4 pb-3">
             {/* Thinking section */}
@@ -1102,22 +1113,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
                 </div>
               </div>
             )}
-            {/* Content / writing section */}
-            {contentText && (
-              <div>
-                <div className="mb-1.5 flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                  {streamPhase === "writing" && (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  )}
-                  <span>{streamPhase === "writing" ? "Writing interview..." : "Finalizing..."}</span>
-                </div>
-                <div ref={contentRef} className="max-h-40 overflow-y-auto rounded-md bg-muted/50 px-3 py-2 code-scrollbar">
-                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                    {contentText}
-                  </p>
-                </div>
-              </div>
-            )}
+            {/* Content / writing section hidden — button loader indicates progress */}
           </CardContent>
           <div ref={streamEndRef} />
         </Card>

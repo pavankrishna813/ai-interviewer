@@ -264,6 +264,90 @@ export const userManagementRouter = router({
       };
     }),
 
+  updateUserOrganizations: superAdminProcedure
+    .input(
+      z.object({
+        userId: z.string().min(1),
+        memberships: z.array(
+          z.object({
+            organizationId: z.string().min(1),
+            role: z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER"]),
+          }),
+        ),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const { data: existing, error: fetchError } = await ctx.supabase
+        .from("organization_members")
+        .select("id, workspaceId, role")
+        .eq("userId", input.userId);
+
+      if (fetchError) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: fetchError.message,
+        });
+      }
+
+      const existingMap = new Map(
+        (existing ?? []).map((m) => [m.workspaceId as string, m]),
+      );
+      const desiredIds = new Set(input.memberships.map((m) => m.organizationId));
+
+      const toDeleteIds = (existing ?? [])
+        .filter((m) => !desiredIds.has(m.workspaceId as string))
+        .map((m) => m.id as string);
+
+      if (toDeleteIds.length > 0) {
+        const { error: delError } = await ctx.supabase
+          .from("organization_members")
+          .delete()
+          .in("id", toDeleteIds);
+        if (delError) {
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: delError.message,
+          });
+        }
+      }
+
+      for (const m of input.memberships) {
+        const current = existingMap.get(m.organizationId);
+        if (current) {
+          if (current.role !== m.role) {
+            const { error: updError } = await ctx.supabase
+              .from("organization_members")
+              .update({ role: m.role })
+              .eq("id", current.id);
+            if (updError) {
+              throw new TRPCError({
+                code: "INTERNAL_SERVER_ERROR",
+                message: updError.message,
+              });
+            }
+          }
+        } else {
+          const { error: insError } = await ctx.supabase
+            .from("organization_members")
+            .insert({
+              id: nanoid(),
+              workspaceId: m.organizationId,
+              userId: input.userId,
+              role: m.role,
+              joinedAt: new Date().toISOString(),
+            });
+          if (insError) {
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message: insError.message,
+            });
+          }
+        }
+      }
+
+      return { success: true };
+    }),
+
   resetPasswordAndSendWelcome: superAdminProcedure
     .input(
       z.object({

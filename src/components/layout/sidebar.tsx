@@ -3,10 +3,6 @@
 import { useAppLocale } from "@/components/app-locale-provider";
 import { useAuth } from "@/components/auth-provider";
 import { useSuperAdmin } from "@/hooks/use-super-admin";
-import { TourCelebration } from "@/components/tour/tour-celebration";
-import { TourOverlay } from "@/components/tour/tour-overlay";
-import { TourProvider } from "@/components/tour/tour-provider";
-import { TourWelcome } from "@/components/tour/tour-welcome";
 import { TrovenLogo } from "@/components/ui/aural-logo";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -454,29 +450,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <TourProvider>
-      <div className="dashboard-shell flex h-screen overflow-hidden">
-        <Sidebar
-          collapsed={collapsed}
-          onToggle={() => setCollapsed(!collapsed)}
+    <div className="dashboard-shell flex h-screen overflow-hidden">
+      <Sidebar
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(!collapsed)}
+      />
+      <div className="flex flex-1 flex-col overflow-hidden">
+        <Header
+          sidebarToggle={
+            <SidebarToggle
+              collapsed={collapsed}
+              onToggle={() => setCollapsed(!collapsed)}
+            />
+          }
         />
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <Header
-            sidebarToggle={
-              <SidebarToggle
-                collapsed={collapsed}
-                onToggle={() => setCollapsed(!collapsed)}
-              />
-            }
-          />
-          <main className="flex-1 overflow-y-auto p-6 code-scrollbar">
-            {children}
-          </main>
-        </div>
+        <main className="flex-1 overflow-y-auto p-6 code-scrollbar">
+          {children}
+        </main>
       </div>
-      <TourOverlay />
-      <TourWelcome />
-      <TourCelebration />
-    </TourProvider>
+    </div>
   );
 }

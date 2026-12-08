@@ -71,6 +71,9 @@ export default function SettingsTab() {
   const [chatEnabled, setChatEnabled] = useState<boolean>(interview.chatEnabled ?? true);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(interview.voiceEnabled ?? false);
   const [videoEnabled, setVideoEnabled] = useState<boolean>(interview.videoEnabled ?? false);
+  const [dynamicQuestions, setDynamicQuestions] = useState<boolean>(
+    Boolean((interview.customBranding as Record<string, unknown> | null)?.dynamicQuestions)
+  );
   const [aiName, setAiName] = useState<string>(interview.aiName);
   const [aiTone, setAiTone] = useState<string>(interview.aiTone);
   const [followUpDepth, setFollowUpDepth] = useState<string>(interview.followUpDepth);
@@ -301,6 +304,19 @@ export default function SettingsTab() {
                   onCheckedChange={setVideoEnabled}
                 />
               </div>
+              <div className="border-t" />
+              <div className="flex items-center justify-between">
+                <div>
+                  <Label>Dynamic AI Questions</Label>
+                  <p className="text-xs text-muted-foreground">
+                    AI invents fresh, unique questions live for every candidate instead of using a fixed script
+                  </p>
+                </div>
+                <Switch
+                  checked={dynamicQuestions}
+                  onCheckedChange={setDynamicQuestions}
+                />
+              </div>
             </div>
           </div>
         </CardContent>
@@ -413,6 +429,10 @@ export default function SettingsTab() {
               chatEnabled,
               voiceEnabled,
               videoEnabled,
+              customBranding: {
+                ...((interview.customBranding as Record<string, unknown> | null) || {}),
+                dynamicQuestions,
+              },
               aiName,
               aiTone,
               followUpDepth,

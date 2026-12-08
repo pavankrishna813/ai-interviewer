@@ -35,6 +35,7 @@ export interface InterviewContext {
   followUpDepth: string;
   durationMinutes?: number;
   startQuestionIndex?: number;
+  dynamicQuestions?: boolean;
   questions: Array<{
     text: string;
     type: string;

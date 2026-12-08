@@ -55,6 +55,7 @@ import {
   KeyRound,
   Loader2,
   MailWarning,
+  Pencil,
   Plus,
   Search,
   ShieldAlert,
@@ -86,6 +87,14 @@ export default function UserManagementPage() {
   const [password, setPassword] = useState("");
   const [memberRole, setMemberRole] = useState<"OWNER" | "ADMIN" | "MEMBER" | "VIEWER">("OWNER");
   const [credentialsModal, setCredentialsModal] = useState<CredentialsSummary | null>(null);
+  const [editingUser, setEditingUser] = useState<{
+    id: string;
+    name: string | null;
+    email: string;
+  } | null>(null);
+  const [editMemberships, setEditMemberships] = useState<
+    Record<string, "OWNER" | "ADMIN" | "MEMBER" | "VIEWER">
+  >({});
 
   const listQuery = trpc.userManagement.list.useQuery(undefined, {
     enabled: isSuperAdmin,
@@ -166,6 +175,23 @@ export default function UserManagementPage() {
       });
     },
   });
+
+  const updateOrgsMutation =
+    trpc.userManagement.updateUserOrganizations.useMutation({
+      onSuccess: () => {
+        utils.userManagement.list.invalidate();
+        utils.organization.list.invalidate();
+        setEditingUser(null);
+        toast({ title: "Organizations updated" });
+      },
+      onError: (err) => {
+        toast({
+          title: "Error",
+          description: err.message,
+          variant: "destructive",
+        });
+      },
+    });
 
   const filteredUsers = useMemo(() => {
     const users = listQuery.data?.users ?? [];
@@ -375,6 +401,34 @@ export default function UserManagementPage() {
                         <TableCell className="text-right">
                           {!isAdminRow && (
                             <div className="flex items-center justify-end gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 gap-1.5"
+                                onClick={() => {
+                                  const map: Record<
+                                    string,
+                                    "OWNER" | "ADMIN" | "MEMBER" | "VIEWER"
+                                  > = {};
+                                  for (const org of u.organizations) {
+                                    map[org.organizationId] = org.role as
+                                      | "OWNER"
+                                      | "ADMIN"
+                                      | "MEMBER"
+                                      | "VIEWER";
+                                  }
+                                  setEditMemberships(map);
+                                  setEditingUser({
+                                    id: u.id,
+                                    name: u.name,
+                                    email: u.email,
+                                  });
+                                }}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit Orgs
+                              </Button>
+
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -649,6 +703,119 @@ export default function UserManagementPage() {
 
           <DialogFooter>
             <Button onClick={() => setCredentialsModal(null)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(editingUser)}
+        onOpenChange={(open) => {
+          if (!open) setEditingUser(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Organizations</DialogTitle>
+            <DialogDescription>
+              Manage organization memberships and roles for{" "}
+              <strong>{editingUser?.name || editingUser?.email}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="max-h-[340px] space-y-2 overflow-y-auto py-2">
+            {(listQuery.data?.organizations ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No organizations available.
+              </p>
+            ) : (
+              (listQuery.data?.organizations ?? []).map((org) => {
+                const assignedRole = editMemberships[org.id];
+                const isChecked = Boolean(assignedRole);
+                return (
+                  <div
+                    key={org.id}
+                    className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
+                  >
+                    <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-input accent-primary"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          setEditMemberships((prev) => {
+                            const next = { ...prev };
+                            if (e.target.checked) {
+                              next[org.id] = "MEMBER";
+                            } else {
+                              delete next[org.id];
+                            }
+                            return next;
+                          });
+                        }}
+                      />
+                      <Building2 className="h-4 w-4 text-muted-foreground" />
+                      <span>{org.name}</span>
+                    </label>
+
+                    {isChecked && (
+                      <Select
+                        value={assignedRole}
+                        onValueChange={(val) =>
+                          setEditMemberships((prev) => ({
+                            ...prev,
+                            [org.id]: val as
+                              | "OWNER"
+                              | "ADMIN"
+                              | "MEMBER"
+                              | "VIEWER",
+                          }))
+                        }
+                      >
+                        <SelectTrigger className="h-8 w-28">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="OWNER">OWNER</SelectItem>
+                          <SelectItem value="ADMIN">ADMIN</SelectItem>
+                          <SelectItem value="MEMBER">MEMBER</SelectItem>
+                          <SelectItem value="VIEWER">VIEWER</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setEditingUser(null)}
+              disabled={updateOrgsMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={updateOrgsMutation.isPending}
+              onClick={() => {
+                if (!editingUser) return;
+                updateOrgsMutation.mutate({
+                  userId: editingUser.id,
+                  memberships: Object.entries(editMemberships).map(
+                    ([organizationId, role]) => ({
+                      organizationId,
+                      role,
+                    }),
+                  ),
+                });
+              }}
+            >
+              {updateOrgsMutation.isPending && (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              )}
+              Save Changes
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

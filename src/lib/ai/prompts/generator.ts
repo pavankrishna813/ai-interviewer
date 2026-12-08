@@ -6,7 +6,9 @@ export function buildGeneratorPrompt(
   language?: string,
   jobDescription?: string,
   resumeText?: string,
+  questionCount?: number,
 ): LLMMessage[] {
+  const targetCount = Math.min(50, Math.max(5, Number(questionCount) || 30));
   const languageInstruction = language && language !== "en"
     ? `\nLANGUAGE: All generated content (title, description, objective, assessment criteria names & descriptions, question texts & descriptions, follow-up prompts, and aiName) MUST be written in ${language}. Only the JSON keys and enum values (e.g. "OPEN_ENDED", "PROFESSIONAL") should remain in English.\n`
     : "";
@@ -30,7 +32,9 @@ Design a complete interview with:
 2. A brief description (1-2 sentences summarizing the interview purpose)
 3. Clear objective statement
 4. 3-6 specific, measurable assessment criteria based on the interview objective
-5. 5-15 well-crafted questions in logical flow
+5. Exactly ${targetCount} well-crafted, diverse questions in logical flow (covering fundamentals, real-world scenarios, edge cases, and coding where applicable)
+   - CRITICAL: The "questions" array MUST contain ALL ${targetCount} questions (questions.length === ${targetCount}). Do NOT stop early at 10 or 15. Even if the user's description text mentions a different question count (e.g. "8 questions" or "15-20 questions"), ALWAYS ignore that number and generate EXACTLY ${targetCount} questions.
+   - Keep each question's "description" to 1 short sentence and "followUpPrompts" to 1-2 concise items so all ${targetCount} questions fit cleanly.
 6. Recommended question types for each
 7. Optimal AI persona configuration
 
@@ -39,8 +43,13 @@ GUIDELINES:
 - Group related topics together
 - Place most important questions in the middle (when engagement is highest)
 - End with an open "anything else" question
-- Use OPEN_ENDED for free-text/verbal responses, SINGLE_CHOICE when the participant must pick exactly one option, MULTIPLE_CHOICE when multiple selections are allowed, CODING for programming/algorithm questions, and RESEARCH when the goal is to extract as much detailed information as possible on a topic
+- Use OPEN_ENDED for free-text/verbal responses, SINGLE_CHOICE when the participant must pick exactly one option, MULTIPLE_CHOICE when multiple selections are allowed, CODING for programming/algorithm questions, WHITEBOARD for system design/diagramming, and RESEARCH when the goal is to extract detailed information on a topic
+- QUESTION TYPE MIX BY ROLE CATEGORY (follow these ratios scaled to ${targetCount} total questions):
+  - For Technical / Software / Engineering roles (using supported languages): ~55% OPEN_ENDED, ~20-25% CODING (at least ${Math.max(2, Math.round(targetCount * 0.2))} distinct CODING questions), ~15% SINGLE_CHOICE/MULTIPLE_CHOICE, and ~5-10% WHITEBOARD.
+  - For Non-Coding / Design / Analyst / Behavioral / Screening roles: ~70% OPEN_ENDED/RESEARCH, ~20% SINGLE_CHOICE/MULTIPLE_CHOICE, ~10% WHITEBOARD, and 0% CODING.
 - For SINGLE_CHOICE and MULTIPLE_CHOICE questions, ALWAYS provide 2-6 clear option strings in the "options" field
+- SUPPORTED CODING LANGUAGES ONLY: For CODING questions, ONLY use languages supported by our code runner: "python", "javascript", "typescript", "cpp", "c", "java", "go", "rust", "sql", or "bash". NEVER generate CODING questions in unsupported languages (such as Swift, Kotlin, Dart/Flutter, PHP, C#, Ruby, R, or Scala)—use OPEN_ENDED architectural or debugging questions for those instead.
+- PYTHON STANDARD LIBRARY ONLY: For Python CODING questions, ONLY use the Python standard library (e.g. collections, itertools, functools, json, re, math, datetime, asyncio, heapq). NEVER import third-party packages (such as fastapi, pydantic, pandas, numpy, django, flask, requests, sqlalchemy) in CODING questions or starterCode—test framework/library knowledge with OPEN_ENDED questions instead.
 - For CODING questions, set "options" to null. Write a clear problem statement in the question text. Include a "starterCode" object with "language" and "code" fields containing a code template for the participant.
 - Suggest time limits where appropriate
 - Assessment criteria should be specific dimensions the participant will be evaluated on (e.g. "Communication Skills", "Problem Solving Ability", "Cultural Fit")

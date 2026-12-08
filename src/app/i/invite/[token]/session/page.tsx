@@ -7,7 +7,9 @@ import { IntervieweeOnboarding } from "@/components/session/interviewee-onboardi
 import { PreparingScreen } from "@/components/session/preparing-screen";
 import { Card, CardContent } from "@/components/ui/card";
 import { trpc } from "@/lib/trpc/client";
+import { sampleInterviewQuestions } from "@/lib/interview/question-sampler";
 import { CheckCircle2 } from "lucide-react";
+import { useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -38,6 +40,11 @@ export default function InviteSessionPage() {
   const candidate = trpc.candidate.getByToken.useQuery(
     { token },
     { retry: false },
+  );
+  const sampledQuestions = useMemo(
+    () => sampleInterviewQuestions(candidate.data?.interview?.questions ?? [], 7),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidate.data?.interview?.id],
   );
 
   useEffect(() => {
@@ -137,13 +144,14 @@ export default function InviteSessionPage() {
       aiTone: interview.aiTone,
       language: interview.language,
       followUpDepth: interview.followUpDepth,
-      questions: interview.questions.map((q: any) => ({
+      dynamicQuestions: Boolean((interview.customBranding as Record<string, unknown> | null)?.dynamicQuestions),
+      questions: sampledQuestions.map((q: any, idx: number) => ({
         text: q.text,
         type: q.type,
         description: q.description,
         options: q.options,
         starterCode: q.starterCode as { language: string; code: string } | null,
-        order: q.order,
+        order: idx,
       })),
     };
 
@@ -174,8 +182,9 @@ export default function InviteSessionPage() {
         sessionId={session.id}
         interview={{
           ...interview,
-          questions: interview.questions.map((q: any) => ({
+          questions: sampledQuestions.map((q: any, idx: number) => ({
             ...q,
+            order: idx,
             starterCode: q.starterCode as { language: string; code: string } | null,
           })),
         }}
