@@ -111,6 +111,8 @@ export function useInterviewRecording({
   const chunksRef = useRef<Blob[]>([]);
   const videoRecorderRef = useRef<MediaRecorder | null>(null);
   const videoChunksRef = useRef<Blob[]>([]);
+  const screenRecorderRef = useRef<MediaRecorder | null>(null);
+  const screenChunksRef = useRef<Blob[]>([]);
   const audioMimeRef = useRef<string>("");
   const mixCtxRef = useRef<AudioContext | null>(null);
   const mixDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
@@ -164,21 +166,6 @@ export function useInterviewRecording({
         setScreenStream(null);
         screenStreamRef.current = null;
       });
-    } else if (!wasScreenSkipped()) {
-      try {
-        const screen = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-        });
-        setScreenStream(screen);
-        screenStreamRef.current = screen;
-
-        screen.getVideoTracks()[0]?.addEventListener("ended", () => {
-          setScreenStream(null);
-          screenStreamRef.current = null;
-        });
-      } catch (err) {
-        log.warn("Screen share not available:", err);
-      }
     }
   }, []);
 
@@ -428,6 +415,39 @@ export function useInterviewRecording({
         log.error("Failed to start audio recorder:", aErr);
       }
 
+      // Start dedicated screen recorder if screen share is active
+      const screenTrack =
+        screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") ||
+        screenStreamRef.current?.getVideoTracks()[0];
+
+      if (screenTrack && mixDestRef.current) {
+        try {
+          const combinedScreenStream = new MediaStream([
+            ...mixDestRef.current.stream.getAudioTracks(),
+            screenTrack,
+          ]);
+          const preferredScreenMime = [
+            "video/webm;codecs=vp8,opus",
+            "video/webm;codecs=vp9,opus",
+            "video/webm",
+            "video/mp4",
+          ].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+
+          screenChunksRef.current = [];
+          const screenRec = new MediaRecorder(combinedScreenStream, {
+            ...(preferredScreenMime ? { mimeType: preferredScreenMime } : {}),
+            videoBitsPerSecond: 600_000,
+          });
+          screenRec.ondataavailable = (e) => {
+            if (e.data.size > 0) screenChunksRef.current.push(e.data);
+          };
+          screenRec.start(1000);
+          screenRecorderRef.current = screenRec;
+        } catch (sErr) {
+          log.error("Failed to start screen recorder:", sErr);
+        }
+      }
+
       // Start video recorder IMMEDIATELY synchronized with the audio mixer
       const videoTrack =
         cameraStreamRef.current?.getVideoTracks().find((t) => t.readyState === "live") ||
@@ -533,9 +553,25 @@ export function useInterviewRecording({
       }
     });
 
-    const [rawAudioBlob, rawVideoBlob] = await Promise.all([
+    const stopScreenPromise = new Promise<Blob | null>((resolve) => {
+      const sRecorder = screenRecorderRef.current;
+      if (!sRecorder || sRecorder.state === "inactive") return resolve(null);
+      sRecorder.onstop = () => {
+        const mime = sRecorder.mimeType || "video/webm";
+        const rawScreenBlob = new Blob(screenChunksRef.current, { type: mime });
+        resolve(rawScreenBlob.size > 0 ? rawScreenBlob : null);
+      };
+      try {
+        sRecorder.stop();
+      } catch {
+        resolve(null);
+      }
+    });
+
+    const [rawAudioBlob, rawVideoBlob, rawScreenBlob] = await Promise.all([
       stopAudioPromise,
       stopVideoPromise,
+      stopScreenPromise,
     ]);
 
     // Process and upload audio and video in parallel for speed
@@ -626,7 +662,43 @@ export function useInterviewRecording({
       }
     })();
 
-    await Promise.allSettled([uploadAudioTask, uploadVideoTask]);
+    const uploadScreenTask = (async () => {
+      if (!rawScreenBlob) return;
+      const mime = rawScreenBlob.type || "video/webm";
+      const isWebm = mime.includes("webm");
+      const ext = isWebm ? "webm" : "mp4";
+
+      const screenDur = await resolveBlobDuration(rawScreenBlob);
+      const screenBlob =
+        isWebm && screenDur
+          ? await fixWebmDuration(rawScreenBlob, screenDur * 1000)
+          : rawScreenBlob;
+
+      try {
+        const fname = `screen-${Date.now()}.${ext}`;
+        const form = new FormData();
+        form.append("file", screenBlob, fname);
+        form.append("sessionId", sessionId);
+        form.append("type", "screen");
+        form.append("filename", fname);
+
+        const res = await fetch("/api/session/upload", {
+          method: "POST",
+          body: form,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          log.info("Screen recording uploaded successfully:", data.url);
+        } else {
+          const errText = await res.text();
+          log.error("Screen upload failed HTTP status:", res.status, errText);
+        }
+      } catch (err) {
+        log.error("Screen upload network exception:", err);
+      }
+    })();
+
+    await Promise.allSettled([uploadAudioTask, uploadVideoTask, uploadScreenTask]);
 
     // Disconnect mic source
     try { micSourceRef.current?.disconnect(); } catch { /* noop */ }
@@ -646,6 +718,7 @@ export function useInterviewRecording({
     mixDestRef.current = null;
     recorderRef.current = null;
     videoRecorderRef.current = null;
+    screenRecorderRef.current = null;
 
     // Stop camera/screen tracks
     cameraStreamRef.current?.getTracks().forEach((t) => t.stop());

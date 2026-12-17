@@ -265,6 +265,7 @@ export default function QuestionsPage() {
   ];
 
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [interviewFilter, setInterviewFilter] = useState<string>("ALL");
   const [timeRange, setTimeRange] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState<SortKey | null>("date");
@@ -358,8 +359,26 @@ export default function QuestionsPage() {
     });
   }, []);
 
+  const interviewOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of (questions.data?.questions ?? []) as QuestionRow[]) {
+      if (item.interview?.id && item.interview?.title) {
+        map.set(item.interview.id, item.interview.title);
+      }
+    }
+    return [
+      { value: "ALL", label: isZh ? "全部面试" : "All Interviews" },
+      ...Array.from(map.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ];
+  }, [questions.data, isZh]);
+
   const isFiltering =
-    searchQuery.trim() || typeFilter !== "ALL" || timeRange !== "ALL";
+    searchQuery.trim() ||
+    typeFilter !== "ALL" ||
+    interviewFilter !== "ALL" ||
+    timeRange !== "ALL";
 
   const processedQuestions = useMemo(() => {
     let result = (questions.data?.questions ?? []) as QuestionRow[];
@@ -376,6 +395,10 @@ export default function QuestionsPage() {
 
     if (typeFilter !== "ALL") {
       result = result.filter((item) => item.type === typeFilter);
+    }
+
+    if (interviewFilter !== "ALL") {
+      result = result.filter((item) => item.interview?.id === interviewFilter);
     }
 
     const cutoff = getTimeRangeCutoff(timeRange);
@@ -400,7 +423,7 @@ export default function QuestionsPage() {
     }
 
     return result;
-  }, [questions.data, searchQuery, typeFilter, timeRange, sortKey, sortDir]);
+  }, [questions.data, searchQuery, typeFilter, interviewFilter, timeRange, sortKey, sortDir]);
 
   const totalPages = Math.max(
     1,
@@ -514,6 +537,25 @@ export default function QuestionsPage() {
           </SelectTrigger>
           <SelectContent>
             {typeOptions.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {opt.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select
+          value={interviewFilter}
+          onValueChange={(v) => {
+            setInterviewFilter(v);
+            setPage(0);
+          }}
+        >
+          <SelectTrigger className="w-[210px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {interviewOptions.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
                 {opt.label}
               </SelectItem>

@@ -173,6 +173,12 @@ export const userManagementRouter = router({
 
       const newUserId = authCreated.user.id;
 
+      // Remove the default "Personal" organization created by the auth trigger
+      await ctx.supabase
+        .from("organizations")
+        .delete()
+        .eq("slug", `personal-${newUserId}`);
+
       try {
         // Ensure profile exists with isolated USER role (never Super Admin)
         const { error: profileError } = await ctx.supabase

@@ -20,7 +20,8 @@ export type ProctorAlertType =
   | "virtual_device_detected"
   | "page_departure"
   | "paste"
-  | "multi_screen";
+  | "multi_screen"
+  | "browser_extension";
 
 export interface ProctorAlertEvent {
   type: ProctorAlertType;
@@ -177,7 +178,9 @@ export function useAiProctor({
         ? 8_000
         : type === "looking_away"
           ? 10_000
-          : 15_000;
+          : type === "browser_extension"
+            ? 30_000
+            : 15_000;
     if (now - last >= cooldown) {
       lastAlertDispatchAtRef.current[type] = now;
       onAlertRef.current?.({
@@ -501,6 +504,32 @@ export function useAiProctor({
   const closeIssuePopup = useCallback(() => {
     setShowIssuePopup(false);
   }, []);
+
+  // Detect injected browser extension overlays / iframes (e.g. AI copilots)
+  useEffect(() => {
+    if (!enabled || typeof document === "undefined") return;
+    const scanExtensions = () => {
+      try {
+        const extIframe = document.querySelector(
+          'iframe[src^="chrome-extension://"], iframe[src^="moz-extension://"], iframe[src^="safari-extension://"]',
+        );
+        if (extIframe) {
+          dispatchAlert("browser_extension", "Detected injected browser extension iframe");
+          return;
+        }
+        const knownExt = document.querySelector(
+          "grammarly-extension, [data-grammarly-shadow-root], [data-liner-extension], #chatgpt-sidebar, #claude-sidebar, [class*='copilot-overlay']",
+        );
+        if (knownExt) {
+          dispatchAlert("browser_extension", `Detected browser extension overlay (${knownExt.tagName.toLowerCase()})`);
+        }
+      } catch {
+        // ignore DOM scan errors
+      }
+    };
+    const id = setInterval(scanExtensions, 10_000);
+    return () => clearInterval(id);
+  }, [enabled, dispatchAlert]);
 
   const requestHandWaveChallenge = useCallback(() => {
     // Challenge trigger if requested

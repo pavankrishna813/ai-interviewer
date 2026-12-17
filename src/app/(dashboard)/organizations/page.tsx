@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
 import { trpc, trpc as trpcClient } from "@/lib/trpc/client";
-import { FolderKanban, Loader2, Plus, Settings, Users } from "lucide-react";
+import { ArrowLeft, FolderKanban, Loader2, Plus, Settings, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -281,6 +281,7 @@ function OrgSection({ org, isCurrent }: { org: OrgInfo; isCurrent: boolean }) {
 }
 
 export default function OrganizationsPage() {
+  const router = useRouter();
   const { orgs, currentOrg } = useOrg();
   const { isSuperAdmin } = useSuperAdmin();
   const { locale } = useAppLocale();
@@ -293,15 +294,25 @@ export default function OrganizationsPage() {
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">
-            {isZh ? "组织" : "Organizations"}
-          </h1>
-          <p className="text-muted-foreground">
-            {isZh
-              ? "管理你的组织和项目。"
-              : "Manage your organizations and projects."}
-          </p>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => router.back()}
+            title={isZh ? "返回" : "Back"}
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <div>
+            <h1 className="text-3xl font-bold">
+              {isZh ? "组织" : "Organizations"}
+            </h1>
+            <p className="text-muted-foreground">
+              {isZh
+                ? "管理你的组织和项目。"
+                : "Manage your organizations and projects."}
+            </p>
+          </div>
         </div>
         {isSuperAdmin &&
           (limitReached ? (

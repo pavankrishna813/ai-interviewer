@@ -12,7 +12,7 @@ const log = createLogger("api/session/upload");
  */
 async function persistMediaToSession(params: {
   sessionId: string;
-  type: "recording" | "video" | "screenshot" | "report";
+  type: "recording" | "video" | "screen" | "screenshot" | "report";
   url: string;
   path: string;
   filename: string | null;
@@ -49,23 +49,24 @@ async function persistMediaToSession(params: {
       return;
     }
 
-    if (type === "video") {
+    if (type === "video" || type === "screen") {
       const { data: currentSession } = await supabaseAdmin
         .from("sessions")
         .select("insights")
         .eq("id", sessionId)
         .single();
       const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
+      const field = type === "screen" ? "screenRecordingUrl" : "videoRecordingUrl";
       const { error } = await supabaseAdmin
         .from("sessions")
         .update({
           insights: {
             ...currentInsights,
-            videoRecordingUrl: url,
+            [field]: url,
           },
         })
         .eq("id", sessionId);
-      if (error) log.warn("Failed to persist videoRecordingUrl:", error.message);
+      if (error) log.warn(`Failed to persist ${field}:`, error.message);
       return;
     }
 
@@ -127,9 +128,9 @@ export async function POST(req: Request) {
       );
     }
 
-    if (type !== "recording" && type !== "screenshot" && type !== "video" && type !== "report") {
+    if (type !== "recording" && type !== "screenshot" && type !== "video" && type !== "screen" && type !== "report") {
       return NextResponse.json(
-        { error: 'type must be "recording", "video", "screenshot", or "report"' },
+        { error: 'type must be "recording", "video", "screen", "screenshot", or "report"' },
         { status: 400 },
       );
     }
@@ -138,7 +139,7 @@ export async function POST(req: Request) {
       ? "jpg"
       : type === "report"
       ? "pdf"
-      : type === "video"
+      : type === "video" || type === "screen"
       ? (file.type?.includes("mp4") ? "mp4" : "webm")
       : (file.type?.includes("mp4") || file.type?.includes("m4a") ? "m4a" : "webm");
 
@@ -151,7 +152,7 @@ export async function POST(req: Request) {
       ? "image/jpeg"
       : type === "report"
       ? "application/pdf"
-      : type === "video"
+      : type === "video" || type === "screen"
       ? (file.type?.includes("mp4") ? "video/mp4" : "video/webm")
       : (file.type?.includes("mp4") ? "audio/mp4" : "audio/webm");
 

@@ -5,6 +5,12 @@ import {
   CodeEditorCanvas,
   type CodeEditorCanvasRef,
 } from "@/components/code-editor/code-editor-canvas";
+import {
+  getStoredCameraStream,
+  getStoredScreenStream,
+  setStoredCameraStream,
+  setStoredScreenStream,
+} from "@/lib/media-stream-store";
 import { type ExecutionResult } from "@/lib/code-runner/sandbox-runner";
 import { IntervieweeHelpPopover } from "@/components/session/interviewee-help-popover";
 import {
@@ -878,6 +884,26 @@ export function VoiceInterface({
     setRemainingSeconds(durationMinutes * 60);
   }, [voice.isConnected, durationMinutes]);
 
+  // ── Silence nudge (keeps nudging every 20s until candidate replies) ────
+  useEffect(() => {
+    if (!voice.isConnected || voice.isSpeaking || locallyCompleted) return;
+    const id = setInterval(() => {
+      voice.sendTextMessage(
+        "[SYSTEM: The candidate has been silent. Gently nudge them to respond to the current question without moving to the next question.]",
+      );
+    }, 20_000);
+    return () => clearInterval(id);
+  }, [voice.isConnected, voice.isSpeaking, voice.messages?.length, locallyCompleted, voice]);
+
+  // ── Stop camera & screen sharing immediately when interview completes ──
+  useEffect(() => {
+    if (!locallyCompleted) return;
+    getStoredCameraStream()?.getTracks().forEach((t) => t.stop());
+    getStoredScreenStream()?.getTracks().forEach((t) => t.stop());
+    setStoredCameraStream(null);
+    setStoredScreenStream(null);
+  }, [locallyCompleted]);
+
   useEffect(() => {
     if (remainingSeconds === null || remainingSeconds <= 0) return;
     const id = setInterval(() => {
@@ -1418,11 +1444,13 @@ export function VoiceInterface({
     if (remainingSeconds !== 0 || timerExpiredRef.current) return;
     timerExpiredRef.current = true;
     if (voice.isConnected && !locallyCompleted) {
-      voice.stopListening();
-      voice.sendTimeExpired();
+      voice.sendTextMessage(
+        "[SYSTEM: The allotted interview time has ended. Let the candidate finish their current answer, then politely say 'As our time is completed, we will complete this interview now. Thank you for your time!' and end with [INTERVIEW_COMPLETE].]",
+      );
       const safetyTimer = setTimeout(() => {
+        voice.stopListening();
         handleEndInterviewRef.current();
-      }, 14_000);
+      }, 150_000);
       return () => clearTimeout(safetyTimer);
     } else {
       handleEndInterviewRef.current();

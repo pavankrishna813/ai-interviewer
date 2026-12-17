@@ -231,19 +231,7 @@ export default function PublicInterviewPage() {
                 />
               </div>
 
-              <div className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
-                <p>
-                  {(interview.data.customBranding as Record<string, unknown> | null)?.dynamicQuestions ||
-                  interview.data.questions.length > 7
-                    ? Math.max(7, 0)
-                    : interview.data.questions.length}{" "}
-                  questions &middot;{" "}
-                  {interview.data.timeLimitMinutes
-                    ? `${interview.data.timeLimitMinutes} min`
-                    : "No time limit"}
-                  
-                </p>
-              </div>
+              {/* Question count / duration summary hidden */}
 
               <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-2 text-sm">
                 {interview.data.voiceEnabled ? (

@@ -413,7 +413,15 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
   }, [extractText]);
 
   const handleGenerate = async () => {
-    if (!description.trim()) return;
+    const trimmed = description.trim();
+    if (!trimmed) return;
+    if (!jdText && !resumeText && (trimmed.length < 10 || trimmed.split(/\s+/).length < 2)) {
+      toast({
+        title: "Please enter a meaningful interview description (at least 2 words / 10 characters).",
+        variant: "destructive",
+      });
+      return;
+    }
 
     setGenerating(true);
     setStreamPhase("idle");
@@ -822,6 +830,9 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
                                   </button>
                                 )}
                               </div>
+                              <p className="px-1 text-[11px] text-muted-foreground">
+                                Press Enter or click → to fetch (public URLs only; use Upload PDF if blocked).
+                              </p>
                               <div className="relative">
                                 <div className="absolute inset-0 flex items-center"><div className="w-full border-t" /></div>
                                 <div className="relative flex justify-center"><span className="bg-popover px-2 text-xs text-muted-foreground">or</span></div>
@@ -1067,6 +1078,11 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
               )}
             </div>
           </div>
+          {!description.trim() && (
+            <p className="text-xs text-muted-foreground">
+              Enter a brief prompt in &ldquo;What kind of interview do you need?&rdquo; above to enable generation (required even when a JD or Resume is attached).
+            </p>
+          )}
           <AiButton
             wrapperClassName="w-full"
             className="w-full"

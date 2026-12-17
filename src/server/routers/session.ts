@@ -1,4 +1,6 @@
 import { assertInviteScheduleWindowOpen } from "@/lib/invite-schedule";
+import { createOtpChallenge, verifyEmailToken, verifyOtpAndIssueToken } from "@/lib/email/otp";
+import { sendEmail } from "@/lib/email/smtp";
 import { createLogger } from "@/lib/logger";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -15,15 +17,104 @@ import {
 const log = createLogger("router/session");
 
 export const sessionRouter = router({
+  sendVerificationOtp: publicProcedure
+    .input(
+      z.object({
+        interviewSlug: z.string(),
+        email: z.string().email(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const normalizedEmail = input.email.trim().toLowerCase();
+
+      const { data: interview } = await ctx.supabase
+        .from("interviews")
+        .select("id, title")
+        .eq("publicSlug", input.interviewSlug)
+        .eq("isActive", true)
+        .single();
+
+      if (!interview) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Interview not found or inactive",
+        });
+      }
+
+      // Block if this email already completed this interview
+      const { data: existingCompleted } = await ctx.supabase
+        .from("sessions")
+        .select("id")
+        .eq("interviewId", interview.id)
+        .ilike("participantEmail", normalizedEmail)
+        .eq("status", "COMPLETED")
+        .limit(1)
+        .maybeSingle();
+
+      if (existingCompleted) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You have already completed this interview. Each candidate can only take this interview once.",
+        });
+      }
+
+      const { otp, challengeToken } = createOtpChallenge(normalizedEmail, input.interviewSlug);
+
+      const sent = await sendEmail({
+        to: normalizedEmail,
+        subject: `Verification Code for ${interview.title}`,
+        html: `<p>Your verification code to start <strong>${interview.title}</strong> is:</p><h2 style="letter-spacing:4px;">${otp}</h2><p>This code expires in 10 minutes.</p>`,
+        text: `Your verification code to start ${interview.title} is: ${otp}. This code expires in 10 minutes.`,
+      });
+
+      if (!sent) {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Failed to send verification email. Please try again.",
+        });
+      }
+
+      return { challengeToken };
+    }),
+
+  verifyEmailOtp: publicProcedure
+    .input(
+      z.object({
+        interviewSlug: z.string(),
+        email: z.string().email(),
+        otp: z.string().min(4).max(10),
+        challengeToken: z.string(),
+      }),
+    )
+    .mutation(async ({ input }) => {
+      const verifiedToken = verifyOtpAndIssueToken(
+        input.email,
+        input.interviewSlug,
+        input.otp,
+        input.challengeToken,
+      );
+
+      if (!verifiedToken) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Invalid or expired verification code.",
+        });
+      }
+
+      return { verifiedToken };
+    }),
+
   create: publicProcedure
     .input(
       z.object({
         interviewSlug: z.string(),
         participantName: z.string().optional(),
-        participantEmail: z.string().email().optional(),
+        participantEmail: z.string().email(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      const normalizedEmail = input.participantEmail.trim().toLowerCase();
+
       const { data: interview } = await ctx.supabase
         .from("interviews")
         .select("*, questions(*)")
@@ -39,20 +130,30 @@ export const sessionRouter = router({
         });
       }
 
+      // Prevent the same user from taking the same interview again
+      const { data: existingCompleted } = await ctx.supabase
+        .from("sessions")
+        .select("id")
+        .eq("interviewId", interview.id)
+        .ilike("participantEmail", normalizedEmail)
+        .eq("status", "COMPLETED")
+        .limit(1)
+        .maybeSingle();
+
+      if (existingCompleted) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "You have already completed this interview. Each candidate can only take this interview once.",
+        });
+      }
+
       // Enforce invite-only access via candidates table
       if (interview.requireInvite) {
-        const email = input.participantEmail?.trim().toLowerCase();
-        if (!email) {
-          throw new TRPCError({
-            code: "FORBIDDEN",
-            message: "Email is required for invite-only interviews.",
-          });
-        }
         const { data: candidate } = await ctx.supabase
           .from("candidates")
           .select("id")
           .eq("interviewId", interview.id)
-          .eq("email", email)
+          .eq("email", normalizedEmail)
           .single();
 
         if (!candidate) {
@@ -72,7 +173,7 @@ export const sessionRouter = router({
         {
           p_interview_id: interview.id,
           p_participant_name: input.participantName ?? null,
-          p_participant_email: input.participantEmail ?? null,
+          p_participant_email: normalizedEmail,
           p_mode_used: derivedMode,
           p_current_question_id: questions[0]?.id ?? null,
         },
@@ -577,6 +678,7 @@ export const sessionRouter = router({
             "face_restored",
             "face_mismatch",
             "looking_away",
+            "browser_extension",
             "lip_sync_mismatch",
             "multiple_faces",
             "no_blinking",

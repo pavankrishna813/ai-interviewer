@@ -230,6 +230,7 @@ function SessionDetail({
   const [exportPercent, setExportPercent] = useState(0);
   const reportRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [pipSwapped, setPipSwapped] = useState(false);
 
   const videoUrl =
     (summary.data?.insights as Record<string, unknown> | null)?.videoRecordingUrl as string | undefined;
@@ -863,26 +864,58 @@ function SessionDetail({
             {/* Full Video Recording — eliminated during PDF export */}
             {(() => {
               if (pdfCapture) return null;
-              const videoUrl =
-                (summary.data?.insights as Record<string, unknown> | null)?.videoRecordingUrl as string | undefined;
-              if (!videoUrl) return null;
+              const insights = summary.data?.insights as Record<string, unknown> | null;
+              const videoUrl = insights?.videoRecordingUrl as string | undefined;
+              const screenUrl = insights?.screenRecordingUrl as string | undefined;
+              if (!videoUrl && !screenUrl) return null;
+
+              const hasBoth = Boolean(videoUrl && screenUrl);
+              const showScreenAsMain = hasBoth ? !pipSwapped : Boolean(screenUrl);
+              const mainSrc = showScreenAsMain ? screenUrl! : videoUrl!;
+              const pipSrc = hasBoth ? (showScreenAsMain ? videoUrl! : screenUrl!) : null;
+              const mainLabel = showScreenAsMain ? "Screen Recording" : "Camera Recording";
+              const pipLabel = showScreenAsMain ? "Camera" : "Screen";
+
               return (
                 <Card className="border-primary/30 shadow-sm">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-primary">
                       <Video className="h-4 w-4" />
-                      Interview Video Recording
+                      {hasBoth ? `Interview Recording (${mainLabel})` : mainLabel}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <video
-                      ref={videoRef}
-                      controls
-                      playsInline
-                      preload="auto"
-                      src={videoUrl}
-                      className="w-full rounded-lg max-h-[500px] bg-black shadow-inner"
-                    />
+                    <div className="relative w-full overflow-hidden rounded-lg bg-black shadow-inner">
+                      <video
+                        key={mainSrc}
+                        ref={videoRef}
+                        controls
+                        playsInline
+                        preload="auto"
+                        src={mainSrc}
+                        className="w-full max-h-[500px] bg-black"
+                      />
+                      {pipSrc && (
+                        <button
+                          type="button"
+                          onClick={() => setPipSwapped((prev) => !prev)}
+                          title={`Click to switch to ${pipLabel}`}
+                          className="group absolute bottom-14 right-3 w-36 sm:w-48 overflow-hidden rounded-md border-2 border-white/80 bg-black shadow-lg transition-transform hover:scale-105 cursor-pointer"
+                        >
+                          <video
+                            key={pipSrc}
+                            muted
+                            playsInline
+                            preload="auto"
+                            src={pipSrc}
+                            className="w-full aspect-video object-cover pointer-events-none"
+                          />
+                          <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            {pipLabel} · Click to swap
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </CardContent>
                 </Card>
               );

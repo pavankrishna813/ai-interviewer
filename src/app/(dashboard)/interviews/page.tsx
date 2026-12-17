@@ -748,7 +748,7 @@ export default function InterviewsPage() {
         isFiltering ? (
           <div className="rounded-lg border">
             <p className="py-8 text-center text-muted-foreground">
-              {t("interviews.search")}
+              There is no data
             </p>
           </div>
         ) : (

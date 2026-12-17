@@ -1,6 +1,7 @@
 import { svgDataUrlToPng } from "@/lib/ai/convert-svg";
 import { extractJson } from "@/lib/ai/extract-json";
 import { createLogger } from "@/lib/logger";
+import { transcribeAudioUrl } from "@/lib/ai/whisper";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
 import { getProvider, listProviders, REPORT_MODEL } from "@/lib/ai/registry";
 import { getAuthUser } from "@/lib/auth";
@@ -320,12 +321,17 @@ export async function POST(req: Request) {
       log.warn("Failed to generate or upload PDF report to S3:", pdfErr);
     }
 
+    const fullAudioTranscript = await transcribeAudioUrl(
+      interviewSession.audioRecordingUrl as string | null,
+    );
+
     const finalInsights = {
       ...currentInsights,
       ...insightsData,
       ...(currentInsights.videoRecordingUrl ? { videoRecordingUrl: currentInsights.videoRecordingUrl } : {}),
       ...(currentInsights.screenshots ? { screenshots: currentInsights.screenshots } : {}),
       ...(reportPdfUrl ? { reportPdfUrl, reportUrl: reportPdfUrl } : {}),
+      ...(fullAudioTranscript ? { fullAudioTranscript } : {}),
     };
 
     await supabaseAdmin

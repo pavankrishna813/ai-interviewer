@@ -32,6 +32,26 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+async function extractWithPlaywright(targetUrl: string): Promise<string> {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(targetUrl, { waitUntil: "networkidle", timeout: 20_000 });
+    const html = await page.content();
+    const fromHtml = htmlToText(html);
+    if (fromHtml.length >= 100) return fromHtml;
+
+    const innerText = await page.evaluate(() => document.body?.innerText ?? "");
+    return innerText
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  } finally {
+    await browser.close();
+  }
+}
+
 export async function POST(req: Request) {
   try {
     const user = await getAuthUser();
@@ -97,11 +117,25 @@ export async function POST(req: Request) {
       } else {
         const html = await res.text();
         extractedText = htmlToText(html);
+
+        if (extractedText.length < 100) {
+          try {
+            const renderedText = await extractWithPlaywright(targetUrl);
+            if (renderedText.length > extractedText.length) {
+              extractedText = renderedText;
+            }
+          } catch (pwErr) {
+            log.warn("Playwright fallback failed:", pwErr);
+          }
+        }
       }
 
       if (!extractedText) {
         return Response.json(
-          { error: "Could not extract meaningful text from the URL" },
+          {
+            error:
+              "Could not extract meaningful text from the URL. If the page requires login, please use Upload PDF or paste the JD text directly.",
+          },
           { status: 400 },
         );
       }

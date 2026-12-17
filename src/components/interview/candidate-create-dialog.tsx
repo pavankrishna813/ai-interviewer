@@ -261,7 +261,22 @@ export function CandidateCreateDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    const trimmedName = form.name.trim();
+    const trimmedEmail = form.email.trim();
+    const trimmedPhone = form.phone.trim();
+
+    if (!trimmedName) {
+      toast({ title: "Name is required", variant: "destructive" });
+      return;
+    }
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      toast({ title: "Please enter a valid email address", variant: "destructive" });
+      return;
+    }
+    if (!trimmedPhone || !/^[+\d][\d\s\-().]{6,19}$/.test(trimmedPhone)) {
+      toast({ title: "Please enter a valid mobile number", variant: "destructive" });
+      return;
+    }
 
     const birthday =
       form.birthdayYear && form.birthdayMonth
@@ -270,9 +285,9 @@ export function CandidateCreateDialog({
 
     createMutation.mutate({
       interviewId,
-      name: form.name.trim(),
-      email: form.email.trim() || undefined,
-      phone: form.phone.trim() || undefined,
+      name: trimmedName,
+      email: trimmedEmail,
+      phone: trimmedPhone,
       gender: form.gender || undefined,
       birthday,
       education: form.education || undefined,
@@ -429,21 +444,28 @@ export function CandidateCreateDialog({
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="c-email" className="text-xs">Email</Label>
+              <Label htmlFor="c-email" className="text-xs">
+                Email <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="c-email"
                 type="email"
                 placeholder="Enter email"
+                required
                 value={form.email}
                 onChange={(e) => update("email", e.target.value)}
                 className="h-8 text-sm"
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="c-phone" className="text-xs">Phone</Label>
+              <Label htmlFor="c-phone" className="text-xs">
+                Phone <span className="text-destructive">*</span>
+              </Label>
               <Input
                 id="c-phone"
+                type="tel"
                 placeholder="Enter phone"
+                required
                 value={form.phone}
                 onChange={(e) => update("phone", e.target.value)}
                 className="h-8 text-sm"

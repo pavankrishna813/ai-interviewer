@@ -381,7 +381,7 @@ export class VisionProctor {
           (avgLookDown > 0.14 && pitchRatio < 0.76);
 
         // Head yaw or eye gaze to side screen
-        isSideHeadTurn = yawRatio > 1.85 || yawRatio < 0.54;
+        isSideHeadTurn = yawRatio > 1.65 || yawRatio < 0.60;
         isLookingUp = avgLookUp > 0.38 || pitchRatio > 1.85;
       } else {
         isLookingDown = avgLookDown > 0.26;
@@ -393,7 +393,7 @@ export class VisionProctor {
       if (isLookingAway) {
         this.lookingAwayLastSeen = now;
         if (!this.lookingAwayStart) this.lookingAwayStart = now;
-        if (now - this.lookingAwayStart >= 4500) {
+        if (now - this.lookingAwayStart >= 2000) {
           const detail = isLookingDown
             ? "Candidate looking down away from screen (phone, desk, or notes)"
             : isLookingUp
@@ -630,7 +630,7 @@ export class VisionProctor {
 
         if (isLookingSide || isLookingDown || isLookingUp) {
           if (!this.lookingAwayStart) this.lookingAwayStart = now;
-          if (now - this.lookingAwayStart >= 4500) {
+          if (now - this.lookingAwayStart >= 2000) {
             const detail = isLookingDown
               ? "Candidate looking down away from screen (phone, desk, or notes)"
               : isLookingUp
