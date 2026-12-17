@@ -23,6 +23,7 @@ export async function transcribeAudioUrl(audioUrl: string | null | undefined): P
     const form = new FormData();
     form.append("file", blob, `recording.${ext}`);
     form.append("model", "whisper-1");
+    form.append("language", "en");
 
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
       method: "POST",

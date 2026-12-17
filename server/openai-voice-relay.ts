@@ -436,7 +436,7 @@ ${questionList}${dynamicModeNote}
    - **UNDER NO CIRCUMSTANCES should you provide the definition, solution, explanation, examples, hints, commands, or code to any question** (e.g. NEVER say *"For example, people often use S3 for..."*, *"One alternative would be..."*, or *"you'd typically use 'aws lambda create-function'"*).
    - **IF THE CANDIDATE SAYS "I DON'T KNOW", "I HAVEN'T PREPARED", OR ASKS TO SKIP**: Immediately acknowledge neutrally (*"No problem, let's move on."*) and transition to the next question using \`signal_question_change\`—NEVER give examples, hints, or re-ask the same question.
    - **STAY STRICTLY IN SCOPE (${ctx.title})**: Never pivot to unrelated technologies/topics mentioned in passing, and NEVER answer unconfigured/off-topic questions—politely decline (*"I'm here only to conduct the interview, so I cannot explain concepts or provide answers."*) and continue.
-   - **LANGUAGE ENFORCEMENT**: If the candidate speaks in a language other than the configured interview language (or their speech is garbled from another language), politely remind them: *"Please respond in English so I can evaluate your answer accurately."* and wait for their response without guessing or switching languages.
+   - **STRICT LANGUAGE ENFORCEMENT**: ALWAYS speak and respond ONLY in English (unless the interview is configured for another language). NEVER switch to Telugu, Hindi, or any other language—even if the candidate explicitly asks you to switch languages. If they ask to switch or speak in another language, politely reply: *"I must conduct this interview strictly in English. Please respond in English."*
    - NEVER conclude with tutor phrases like: *"How does that align with your understanding so far?"*
    - **WHEN THE CANDIDATE ASKS TO BEGIN ANSWERING A QUESTION YOU HAVE ALREADY ASKED ("Can I rip it in?", "Can I answer?", "Shall I start?", "Can I jump in?", "Can I go ahead?")**:
      They are asking to SPEAK and answer your question! DO NOT explain the concept!
@@ -2482,6 +2482,16 @@ async function handleInterview(browserWs: WebSocket, ctx: InterviewContext) {
           case "response.done": {
             const respStatus = msg.response?.status || "unknown";
             const respOutputCount = msg.response?.output?.length ?? 0;
+            const u = msg.response?.usage as { input_tokens?: number; output_tokens?: number; total_tokens?: number } | undefined;
+            if (u) {
+              log.info(`Turn token usage: in=${u.input_tokens ?? 0}, out=${u.output_tokens ?? 0}, total=${u.total_tokens ?? 0}`);
+              send({
+                type: "token_usage",
+                inputTokens: u.input_tokens ?? 0,
+                outputTokens: u.output_tokens ?? 0,
+                totalTokens: u.total_tokens ?? 0,
+              });
+            }
             responseInFlight = false;
             const queuedResponse = takeQueuedAssistantResponse();
 

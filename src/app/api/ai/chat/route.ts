@@ -1,5 +1,6 @@
 import { buildInterviewerPrompt } from "@/lib/ai/prompts/interviewer";
 import { getProvider } from "@/lib/ai/registry";
+import { recordSessionTokenUsage } from "@/lib/ai/track-usage";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("api/ai/chat");
@@ -48,6 +49,8 @@ export async function POST(req: Request) {
       maxTokens: 1024,
       model: interview.llmModel ?? undefined,
     });
+
+    await recordSessionTokenUsage(sessionId, response.usage);
 
     const isComplete = response.content.includes("[INTERVIEW_COMPLETE]");
     const questionAdvanced = response.content.includes("[NEXT_QUESTION]");

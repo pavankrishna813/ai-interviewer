@@ -211,13 +211,22 @@ export function Sidebar({
               collapsed={collapsed}
             />
             {isSuperAdmin && (
-              <SidebarLink
-                href="/user-management"
-                icon={UserCog}
-                label={t("sidebar.userManagement")}
-                active={pathname.startsWith("/user-management")}
-                collapsed={collapsed}
-              />
+              <>
+                <SidebarLink
+                  href="/user-management"
+                  icon={UserCog}
+                  label={t("sidebar.userManagement")}
+                  active={pathname.startsWith("/user-management")}
+                  collapsed={collapsed}
+                />
+                <SidebarLink
+                  href="/admin/token-usage"
+                  icon={Gauge}
+                  label="Token Usage"
+                  active={pathname.startsWith("/admin/token-usage")}
+                  collapsed={collapsed}
+                />
+              </>
             )}
           </nav>
 
@@ -285,13 +294,22 @@ export function Sidebar({
           {/* Bottom section: Admin + Settings + Support */}
           <div className="space-y-1 px-3 pb-2">
             {isSuperAdmin && (
-              <SidebarLink
-                href="/user-management"
-                icon={UserCog}
-                label={t("sidebar.userManagement")}
-                active={pathname.startsWith("/user-management")}
-                collapsed={collapsed}
-              />
+              <>
+                <SidebarLink
+                  href="/user-management"
+                  icon={UserCog}
+                  label={t("sidebar.userManagement")}
+                  active={pathname.startsWith("/user-management")}
+                  collapsed={collapsed}
+                />
+                <SidebarLink
+                  href="/admin/token-usage"
+                  icon={Gauge}
+                  label="Token Usage"
+                  active={pathname.startsWith("/admin/token-usage")}
+                  collapsed={collapsed}
+                />
+              </>
             )}
             <SidebarLink
               href="/settings"

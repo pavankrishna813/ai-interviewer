@@ -7,8 +7,19 @@ export function buildGeneratorPrompt(
   jobDescription?: string,
   resumeText?: string,
   questionCount?: number,
+  codingQuestionsEnabled?: boolean,
+  codingQuestionCount?: number,
 ): LLMMessage[] {
   const targetCount = Math.min(50, Math.max(5, Number(questionCount) || 30));
+  const codingCount = codingQuestionsEnabled
+    ? Math.min(targetCount, Math.max(1, Number(codingQuestionCount) || 1))
+    : 0;
+  const codingInstruction =
+    codingQuestionsEnabled === false
+      ? `\nCODING QUESTIONS: Do NOT include any "CODING" type questions. Use only non-coding question types.\n`
+      : codingCount > 0
+        ? `\nCODING QUESTIONS: Include EXACTLY ${codingCount} "CODING" type question(s) out of the ${targetCount} total questions.\n`
+        : "";
   const languageInstruction = language && language !== "en"
     ? `\nLANGUAGE: All generated content (title, description, objective, assessment criteria names & descriptions, question texts & descriptions, follow-up prompts, and aiName) MUST be written in ${language}. Only the JSON keys and enum values (e.g. "OPEN_ENDED", "PROFESSIONAL") should remain in English.\n`
     : "";
@@ -25,7 +36,7 @@ ${jobDescription && resumeText ? "- When both are provided, focus on the interse
     {
       role: "system",
       content: `You are an expert interview designer. Create a comprehensive interview structure based on the user's requirements.
-${languageInstruction}${contextInstruction}
+${languageInstruction}${contextInstruction}${codingInstruction}
 TASK:
 Design a complete interview with:
 1. A compelling title

@@ -250,6 +250,8 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
   const prevDescRef = useRef("");
   const [duration, setDuration] = useState("20");
   const [questionCount, setQuestionCount] = useState("30");
+  const [codingEnabled, setCodingEnabled] = useState(false);
+  const [codingQuestionCount, setCodingQuestionCount] = useState("2");
   const [chatEnabled, setChatEnabled] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [videoEnabled, setVideoEnabled] = useState(true);
@@ -442,6 +444,13 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
           description,
           durationMinutes: Number(duration) || 20,
           questionCount: Math.min(50, Math.max(5, Number(questionCount) || 30)),
+          codingQuestionsEnabled: codingEnabled,
+          codingQuestionCount: codingEnabled
+            ? Math.min(
+                Math.min(50, Math.max(5, Number(questionCount) || 30)),
+                Math.max(1, Number(codingQuestionCount) || 1),
+              )
+            : 0,
           language: LANGUAGES.find((l) => l.value === language)?.label ?? language,
           organizationId: currentOrg?.id,
           projectId,
@@ -1042,6 +1051,50 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
                   onCheckedChange={setVideoEnabled}
                 />
               </div>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Coding Questions</Label>
+            <div className="rounded-lg border divide-y">
+              <div className="flex items-center justify-between p-3">
+                <div className="space-y-0.5 pr-4">
+                  <Label className="text-sm font-medium">Enable Coding Questions</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Include hands-on coding problems in the generated interview
+                  </p>
+                </div>
+                <Switch
+                  checked={codingEnabled}
+                  onCheckedChange={setCodingEnabled}
+                />
+              </div>
+              {codingEnabled && (
+                <div className="flex items-center justify-between gap-4 p-3">
+                  <Label htmlFor="codingQuestionCount" className="text-sm font-medium">
+                    Number of Coding Questions
+                  </Label>
+                  <Input
+                    id="codingQuestionCount"
+                    type="number"
+                    min={1}
+                    max={Math.min(50, Math.max(5, Number(questionCount) || 30))}
+                    value={codingQuestionCount}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === "") {
+                        setCodingQuestionCount("");
+                        return;
+                      }
+                      const num = Number(val);
+                      const maxCoding = Math.min(50, Math.max(5, Number(questionCount) || 30));
+                      if (!Number.isNaN(num)) {
+                        setCodingQuestionCount(String(Math.min(maxCoding, Math.max(1, num))));
+                      }
+                    }}
+                    className="w-24"
+                  />
+                </div>
+              )}
             </div>
           </div>
           <div className="space-y-2">

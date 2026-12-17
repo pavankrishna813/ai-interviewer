@@ -25,14 +25,32 @@ export async function POST(req: Request) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
-  const { description, durationMinutes, language, jobDescription, resumeText, questionCount } = await req.json();
+  const {
+    description,
+    durationMinutes,
+    language,
+    jobDescription,
+    resumeText,
+    questionCount,
+    codingQuestionsEnabled,
+    codingQuestionCount,
+  } = await req.json();
   if (!description) {
     return new Response(JSON.stringify({ error: "Description is required" }), { status: 400 });
   }
 
   const clampedQuestionCount = Math.min(50, Math.max(5, Number(questionCount) || 30));
   const provider = getProvider(GENERATOR_MODEL);
-  const messages = buildGeneratorPrompt(description, durationMinutes, language, jobDescription, resumeText, clampedQuestionCount);
+  const messages = buildGeneratorPrompt(
+    description,
+    durationMinutes,
+    language,
+    jobDescription,
+    resumeText,
+    clampedQuestionCount,
+    codingQuestionsEnabled,
+    codingQuestionCount,
+  );
 
   const encoder = new TextEncoder();
   const sse = (obj: Record<string, unknown>) =>

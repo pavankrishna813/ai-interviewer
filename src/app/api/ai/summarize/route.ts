@@ -4,6 +4,7 @@ import { createLogger } from "@/lib/logger";
 import { transcribeAudioUrl } from "@/lib/ai/whisper";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
 import { getProvider, listProviders, REPORT_MODEL } from "@/lib/ai/registry";
+import { recordSessionTokenUsage } from "@/lib/ai/track-usage";
 import { getAuthUser } from "@/lib/auth";
 import { generateAndUploadReportPdf, type CriteriaEvalItem, type QuestionEvalItem } from "@/lib/report-pdf";
 import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
@@ -239,6 +240,7 @@ export async function POST(req: Request) {
 
     let parsed: Record<string, unknown>;
     try {
+      await recordSessionTokenUsage(sessionId, response.usage);
       parsed = extractJson(response.content);
     } catch (parseErr) {
       log.warn("Failed to extract JSON from AI response, using fallback extraction:", parseErr);
