@@ -2,6 +2,7 @@ import { assertInviteScheduleWindowOpen } from "@/lib/invite-schedule";
 import { createOtpChallenge, verifyEmailToken, verifyOtpAndIssueToken } from "@/lib/email/otp";
 import { sendEmail } from "@/lib/email/smtp";
 import { createLogger } from "@/lib/logger";
+import { mergeScreenshots } from "@/lib/screenshot-utils";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -850,7 +851,7 @@ export const sessionRouter = router({
               url: z.string(),
               path: z.string(),
               timestamp: z.string(),
-              type: z.enum(["camera", "screen"]),
+              type: z.enum(["camera", "screen", "reference", "violation"]),
             }),
           )
           .optional(),
@@ -864,20 +865,26 @@ export const sessionRouter = router({
       if (input.audioDuration !== undefined) {
         updateData.audioDuration = input.audioDuration;
       }
-      if (input.screenshots) {
-        updateData.screenshots = input.screenshots;
-      }
-      if (input.videoRecordingUrl) {
+      if (input.videoRecordingUrl || input.screenshots?.length) {
         const { data: currentSession } = await ctx.supabase
           .from("sessions")
-          .select("insights")
+          .select("insights, screenshots")
           .eq("id", input.sessionId)
           .single();
-        const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
-        updateData.insights = {
-          ...currentInsights,
-          videoRecordingUrl: input.videoRecordingUrl,
-        };
+
+        if (input.screenshots?.length) {
+          updateData.screenshots = mergeScreenshots(
+            currentSession?.screenshots,
+            input.screenshots,
+          );
+        }
+        if (input.videoRecordingUrl) {
+          const currentInsights = (currentSession?.insights as Record<string, unknown>) || {};
+          updateData.insights = {
+            ...currentInsights,
+            videoRecordingUrl: input.videoRecordingUrl,
+          };
+        }
       }
 
       if (Object.keys(updateData).length === 0) {

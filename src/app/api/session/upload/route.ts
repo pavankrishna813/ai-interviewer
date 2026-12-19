@@ -1,5 +1,6 @@
 import { createLogger } from "@/lib/logger";
 import { isS3Configured, uploadToS3 } from "@/lib/s3";
+import { mergeScreenshots, resolveScreenshotType } from "@/lib/screenshot-utils";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 
@@ -10,9 +11,11 @@ const log = createLogger("api/session/upload");
  * screenshots are never lost if the client times out or closes the tab during
  * a long video upload.
  */
+type UploadMediaType = "recording" | "video" | "screen" | "screenshot" | "reference" | "report";
+
 async function persistMediaToSession(params: {
   sessionId: string;
-  type: "recording" | "video" | "screen" | "screenshot" | "report";
+  type: UploadMediaType;
   url: string;
   path: string;
   filename: string | null;
@@ -70,29 +73,21 @@ async function persistMediaToSession(params: {
       return;
     }
 
-    if (type === "screenshot" && filename) {
-      const match = filename.match(/-(camera|screen)\.jpg$/i);
-      if (!match) return;
-      const shotType = match[1].toLowerCase() as "camera" | "screen";
+    const shotType = resolveScreenshotType(type, filename);
+    if (shotType) {
       const { data: currentSession } = await supabaseAdmin
         .from("sessions")
         .select("screenshots")
         .eq("id", sessionId)
         .single();
-      const existing = Array.isArray(currentSession?.screenshots)
-        ? (currentSession.screenshots as Array<{ url: string; path: string; timestamp: string; type: string }>)
-        : [];
-      if (existing.some((s) => s.url === url)) return;
-
-      const updated = [
-        ...existing,
+      const updated = mergeScreenshots(currentSession?.screenshots, [
         {
           url,
           path,
           timestamp: new Date().toISOString(),
           type: shotType,
         },
-      ];
+      ]);
       const { error } = await supabaseAdmin
         .from("sessions")
         .update({ screenshots: updated })
@@ -128,31 +123,45 @@ export async function POST(req: Request) {
       );
     }
 
-    if (type !== "recording" && type !== "screenshot" && type !== "video" && type !== "screen" && type !== "report") {
+    if (
+      type !== "recording" &&
+      type !== "screenshot" &&
+      type !== "reference" &&
+      type !== "video" &&
+      type !== "screen" &&
+      type !== "report"
+    ) {
       return NextResponse.json(
-        { error: 'type must be "recording", "video", "screen", "screenshot", or "report"' },
+        { error: 'type must be "recording", "video", "screen", "screenshot", "reference", or "report"' },
         { status: 400 },
       );
     }
 
-    const defaultExt = type === "screenshot"
+    const mediaType = type as UploadMediaType;
+    const isImageUpload = mediaType === "screenshot" || mediaType === "reference";
+
+    const defaultExt = isImageUpload
       ? "jpg"
-      : type === "report"
+      : mediaType === "report"
       ? "pdf"
-      : type === "video" || type === "screen"
+      : mediaType === "video" || mediaType === "screen"
       ? (file.type?.includes("mp4") ? "mp4" : "webm")
       : (file.type?.includes("mp4") || file.type?.includes("m4a") ? "m4a" : "webm");
 
-    const storagePath = type === "report"
+    const fallbackFilename =
+      mediaType === "reference" ? `reference-${Date.now()}.${defaultExt}` : `${Date.now()}.${defaultExt}`;
+    const storagePath = mediaType === "report"
       ? `reports/${sessionId}_report.pdf`
-      : `${type}s/${sessionId}/${filename || `${Date.now()}.${defaultExt}`}`;
+      : isImageUpload
+      ? `screenshots/${sessionId}/${filename || fallbackFilename}`
+      : `${mediaType}s/${sessionId}/${filename || fallbackFilename}`;
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    const defaultContentType = type === "screenshot"
+    const defaultContentType = isImageUpload
       ? "image/jpeg"
-      : type === "report"
+      : mediaType === "report"
       ? "application/pdf"
-      : type === "video" || type === "screen"
+      : mediaType === "video" || mediaType === "screen"
       ? (file.type?.includes("mp4") ? "video/mp4" : "video/webm")
       : (file.type?.includes("mp4") ? "audio/mp4" : "audio/webm");
 
@@ -169,7 +178,7 @@ export async function POST(req: Request) {
 
         await persistMediaToSession({
           sessionId,
-          type,
+          type: mediaType,
           url: s3Result.url,
           path: s3Result.path,
           filename,
@@ -187,8 +196,8 @@ export async function POST(req: Request) {
     }
 
     // Fallback: Supabase Storage
-    const bucket = type === "screenshot" ? "screenshots" : "recordings";
-    const supabasePath = `${sessionId}/${filename || `${Date.now()}.${defaultExt}`}`;
+    const bucket = isImageUpload ? "screenshots" : "recordings";
+    const supabasePath = `${sessionId}/${filename || fallbackFilename}`;
 
     const { error: uploadError } = await supabaseAdmin.storage
       .from(bucket)
@@ -219,7 +228,7 @@ export async function POST(req: Request) {
 
     await persistMediaToSession({
       sessionId,
-      type,
+      type: mediaType,
       url: signedData.signedUrl,
       path: supabasePath,
       filename,

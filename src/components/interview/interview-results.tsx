@@ -665,7 +665,7 @@ function SessionDetail({
                     url: string;
                     path: string;
                     timestamp: string;
-                    type: "camera" | "screen";
+                    type: "camera" | "screen" | "reference" | "violation";
                   }[]
                 | null;
               const avatarUrl =
@@ -1488,16 +1488,23 @@ function SessionDetail({
                     url: string;
                     path: string;
                     timestamp: string;
-                    type: "camera" | "screen";
+                    type: "camera" | "screen" | "reference" | "violation";
                   }[]
                 | null;
               if (!screenshots || screenshots.length === 0) return null;
+              const referenceShots = screenshots.filter(
+                (s) => s.type === "reference",
+              );
               const cameraShots = screenshots.filter(
                 (s) => s.type === "camera",
+              );
+              const violationShots = screenshots.filter(
+                (s) => s.type === "violation",
               );
               const screenShots = screenshots.filter(
                 (s) => s.type === "screen",
               );
+              const allCameraShots = [...referenceShots, ...cameraShots];
               return (
                 <Card>
                   <CardHeader>
@@ -1511,14 +1518,14 @@ function SessionDetail({
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    {cameraShots.length > 0 && (
+                    {allCameraShots.length > 0 && (
                       <div>
                         <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
                           <Camera className="h-3.5 w-3.5" />
                           Camera
                         </p>
                         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
-                          {cameraShots.map((shot, i) => (
+                          {allCameraShots.map((shot, i) => (
                             <button
                               key={i}
                               type="button"
@@ -1526,17 +1533,65 @@ function SessionDetail({
                               onClick={() =>
                                 setLightboxImg({
                                   src: shot.url,
-                                  alt: `Camera screenshot at ${new Date(shot.timestamp).toLocaleTimeString()}`,
+                                  alt:
+                                    shot.type === "reference"
+                                      ? "Reference photo"
+                                      : `Camera screenshot at ${new Date(shot.timestamp).toLocaleTimeString()}`,
                                 })
                               }
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={shot.url}
-                                alt={`Camera at ${new Date(shot.timestamp).toLocaleTimeString()}`}
+                                alt={
+                                  shot.type === "reference"
+                                    ? "Reference photo"
+                                    : `Camera at ${new Date(shot.timestamp).toLocaleTimeString()}`
+                                }
                                 className="h-24 w-full rounded object-cover"
                               />
                               <p className="mt-0.5 text-center text-[10px] text-muted-foreground/60">
+                                {shot.type === "reference"
+                                  ? "Reference"
+                                  : new Date(shot.timestamp).toLocaleTimeString(
+                                  undefined,
+                                  {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  },
+                                )}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {violationShots.length > 0 && (
+                      <div>
+                        <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-amber-600">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          Proctoring Alerts ({violationShots.length})
+                        </p>
+                        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
+                          {violationShots.map((shot, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              className="group overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/5 p-1 text-left transition-shadow hover:shadow-md hover:ring-1 hover:ring-amber-500/50"
+                              onClick={() =>
+                                setLightboxImg({
+                                  src: shot.url,
+                                  alt: `Proctoring alert at ${new Date(shot.timestamp).toLocaleTimeString()}`,
+                                })
+                              }
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={shot.url}
+                                alt={`Proctoring alert at ${new Date(shot.timestamp).toLocaleTimeString()}`}
+                                className="h-24 w-full rounded object-cover"
+                              />
+                              <p className="mt-0.5 text-center text-[10px] text-amber-700/80">
                                 {new Date(shot.timestamp).toLocaleTimeString(
                                   undefined,
                                   {

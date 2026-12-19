@@ -7,7 +7,7 @@ interface ScreenshotEntry {
   url: string;
   path: string;
   timestamp: string;
-  type: "camera" | "screen";
+  type: "camera" | "screen" | "reference" | "violation";
 }
 
 async function resolveSignedUrl(bucket: string, path: string): Promise<string | null> {
