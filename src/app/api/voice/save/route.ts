@@ -2,6 +2,7 @@ import { svgDataUrlToPng } from "@/lib/ai/convert-svg";
 import { extractJson } from "@/lib/ai/extract-json";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
 import { getProvider, REPORT_MODEL } from "@/lib/ai/registry";
+import { recordSessionTokenUsage } from "@/lib/ai/track-usage";
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
@@ -333,6 +334,7 @@ async function generateSummary(
     const qEvalCount = Array.isArray(parsed.questionEvaluations)
       ? parsed.questionEvaluations.length
       : 0;
+    await recordSessionTokenUsage(sessionId, response.usage);
     log.info(
       `Summary generated for session ${sessionId}: ` +
       `${themeCount} themes, ${insightCount} insights, ${qEvalCount} question evaluations`,

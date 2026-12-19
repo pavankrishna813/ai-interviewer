@@ -588,10 +588,13 @@ function SessionDetail({
     (summary.data?.themes && summary.data.themes.length > 0)
   );
 
-  const overallScore = getSessionOverallScore({
-    questionEvaluations,
-    criteriaEvaluations,
-  });
+  const overallScore = getSessionOverallScore(
+    {
+      questionEvaluations,
+      criteriaEvaluations,
+    },
+    summary.data?.interview?.questions?.length,
+  );
   const avgQuestionScore =
     overallScore !== null ? overallScore.toFixed(1) : null;
 
@@ -666,7 +669,9 @@ function SessionDetail({
                   }[]
                 | null;
               const avatarUrl =
-                screenshots?.find((s) => s.type === "camera")?.url ?? null;
+                screenshots?.find((s) => s.type === "reference")?.url ??
+                screenshots?.find((s) => s.type === "camera")?.url ??
+                null;
               const participantName =
                 summary.data?.participantName ||
                 summary.data?.participantEmail ||

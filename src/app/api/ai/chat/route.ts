@@ -1,6 +1,9 @@
 import { buildInterviewerPrompt } from "@/lib/ai/prompts/interviewer";
 import { getProvider } from "@/lib/ai/registry";
-import { recordSessionTokenUsage } from "@/lib/ai/track-usage";
+import {
+  recordSessionRateLimitError,
+  recordSessionTokenUsage,
+} from "@/lib/ai/track-usage";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("api/ai/chat");
@@ -86,6 +89,7 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     log.error("Chat AI error:", error);
+    await recordSessionRateLimitError(sessionId, "/api/ai/chat", error);
     return NextResponse.json(
       { error: "Failed to generate response" },
       { status: 500 },

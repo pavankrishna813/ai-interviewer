@@ -2,6 +2,7 @@ import { nanoid } from "@/lib/id";
 import { assertInviteScheduleWindowOpen, evaluateInviteSchedule } from "@/lib/invite-schedule";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { sendEmail } from "@/lib/email/smtp";
 import {
     assertMinRole, filterAccessibleProjectIds, getAccessibleOrganizationIds,
     getEffectiveProjectRole, getOrgMembership, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole
@@ -161,6 +162,20 @@ export const candidateRouter = router({
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error.message });
       }
 
+      if (candidate.email) {
+        const baseUrl =
+          process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
+          "https://interview.troven.in";
+        const inviteUrl = `${baseUrl}/i/invite/${inviteToken}`;
+        const candidateName = candidate.name || "Candidate";
+        sendEmail({
+          to: candidate.email,
+          subject: "You're invited to an AI Interview",
+          text: `Hi ${candidateName},\n\nYou have been invited to take an AI interview. Please use the link below to start:\n\n${inviteUrl}\n\nBest regards,\nTroven AI Interview`,
+          html: `<p>Hi ${candidateName},</p><p>You have been invited to take an AI interview. Please click the link below to start:</p><p><a href="${inviteUrl}">${inviteUrl}</a></p><p>Best regards,<br/>Troven AI Interview</p>`,
+        }).catch(() => {});
+      }
+
       return candidate;
     }),
 
@@ -208,6 +223,21 @@ export const candidateRouter = router({
 
       if (error) {
         throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error.message });
+      }
+
+      const baseUrl =
+        process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
+        "https://interview.troven.in";
+      for (const c of data ?? []) {
+        if (!c.email || !c.inviteToken) continue;
+        const inviteUrl = `${baseUrl}/i/invite/${c.inviteToken}`;
+        const candidateName = c.name || "Candidate";
+        sendEmail({
+          to: c.email,
+          subject: "You're invited to an AI Interview",
+          text: `Hi ${candidateName},\n\nYou have been invited to take an AI interview. Please use the link below to start:\n\n${inviteUrl}\n\nBest regards,\nTroven AI Interview`,
+          html: `<p>Hi ${candidateName},</p><p>You have been invited to take an AI interview. Please click the link below to start:</p><p><a href="${inviteUrl}">${inviteUrl}</a></p><p>Best regards,<br/>Troven AI Interview</p>`,
+        }).catch(() => {});
       }
 
       return { created: data?.length ?? 0, total: deduped.length };

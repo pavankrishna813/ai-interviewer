@@ -33,7 +33,9 @@ export async function GET(
       ? (insights.screenshots as Array<{ url?: string; type?: string }>)
       : [];
   const candidatePhotoUrl =
-    sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url || null;
+    sessionScreenshots.find((s) => s?.type === "reference" && s?.url)?.url ||
+    sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url ||
+    null;
 
   const urlObj = new URL(request.url);
   const forceRegenerate = urlObj.searchParams.get("refresh") === "1" || urlObj.searchParams.get("regenerate") === "1";

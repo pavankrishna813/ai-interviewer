@@ -4,7 +4,10 @@ import { createLogger } from "@/lib/logger";
 import { transcribeAudioUrl } from "@/lib/ai/whisper";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
 import { getProvider, listProviders, REPORT_MODEL } from "@/lib/ai/registry";
-import { recordSessionTokenUsage } from "@/lib/ai/track-usage";
+import {
+  recordSessionRateLimitError,
+  recordSessionTokenUsage,
+} from "@/lib/ai/track-usage";
 import { getAuthUser } from "@/lib/auth";
 import { generateAndUploadReportPdf, type CriteriaEvalItem, type QuestionEvalItem } from "@/lib/report-pdf";
 import { getSessionOverallScore, type SessionScoreInsights } from "@/lib/session-score";
@@ -151,6 +154,8 @@ export async function POST(req: Request) {
         })
         .eq("id", sessionId);
 
+    await recordSessionTokenUsage(sessionId, response.usage);
+
       return NextResponse.json({ ok: true, insights: emptyInsights });
     }
 
@@ -240,7 +245,6 @@ export async function POST(req: Request) {
 
     let parsed: Record<string, unknown>;
     try {
-      await recordSessionTokenUsage(sessionId, response.usage);
       parsed = extractJson(response.content);
     } catch (parseErr) {
       log.warn("Failed to extract JSON from AI response, using fallback extraction:", parseErr);
@@ -289,9 +293,14 @@ export async function POST(req: Request) {
         ? (currentInsights.screenshots as Array<{ url?: string; type?: string; timestamp?: string }>)
         : [];
     const candidatePhotoUrl =
-      sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url || null;
+      sessionScreenshots.find((s) => s?.type === "reference" && s?.url)?.url ||
+      sessionScreenshots.find((s) => s?.type === "camera" && s?.url)?.url ||
+      null;
 
-    const overallScore = getSessionOverallScore(insightsData as SessionScoreInsights);
+    const overallScore = getSessionOverallScore(
+      insightsData as SessionScoreInsights,
+      questions.length,
+    );
 
     // ── Generate and upload Candidate Scorecard PDF to AWS S3 ────────────────
     let reportPdfUrl: string | null = null;
@@ -346,6 +355,8 @@ export async function POST(req: Request) {
       })
       .eq("id", sessionId);
 
+    await recordSessionTokenUsage(sessionId, response.usage);
+
     const videoUrl = (finalInsights.videoRecordingUrl as string) || null;
     const audioUrl = (interviewSession.audioRecordingUrl as string) || null;
 
@@ -375,6 +386,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ...parsed, reportPdfUrl });
   } catch (error) {
     log.error("Summary generation error:", error);
+    await recordSessionRateLimitError(sessionId, "/api/ai/summarize", error);
     const errorMessage = error instanceof Error ? error.message : "Failed to generate summary";
     return NextResponse.json(
       { error: errorMessage },

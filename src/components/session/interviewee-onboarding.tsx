@@ -286,7 +286,7 @@ function CameraCheck({
             const form = new FormData();
             form.append("file", blob, "reference-photo.jpg");
             form.append("sessionId", sessionId);
-            form.append("type", "screenshot");
+            form.append("type", "reference");
             form.append("filename", "reference-photo.jpg");
             await fetch("/api/session/upload", { method: "POST", body: form }).catch(() => {});
           }, "image/jpeg", 0.85);

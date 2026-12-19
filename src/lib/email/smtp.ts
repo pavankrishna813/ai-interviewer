@@ -1,3 +1,4 @@
+import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
 import nodemailer from "nodemailer";
 
 export interface SmtpConfig {
@@ -56,6 +57,42 @@ export async function sendEmail(params: {
   html: string;
   text: string;
 }): Promise<SendEmailResult> {
+  const sesAccessKey = process.env.SES_ACCESS_KEY_ID?.trim();
+  const sesSecretKey = process.env.SES_SECRET_ACCESS_KEY?.trim();
+  const sesRegion = process.env.SES_REGION?.trim() || "us-east-1";
+  const from =
+    process.env.SMTP_FROM?.trim() || "Troven AI Interview <no-reply@troven.ai>";
+
+  if (sesAccessKey && sesSecretKey) {
+    try {
+      const ses = new SESClient({
+        region: sesRegion,
+        credentials: {
+          accessKeyId: sesAccessKey,
+          secretAccessKey: sesSecretKey,
+        },
+      });
+      const res = await ses.send(
+        new SendEmailCommand({
+          Source: from,
+          Destination: { ToAddresses: [params.to] },
+          Message: {
+            Subject: { Data: params.subject, Charset: "UTF-8" },
+            Body: {
+              Text: { Data: params.text, Charset: "UTF-8" },
+              Html: { Data: params.html, Charset: "UTF-8" },
+            },
+          },
+        }),
+      );
+      return { sent: true, messageId: res.MessageId };
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Failed to send email";
+      console.warn("[SES] Email dispatch failed:", reason);
+      return { sent: false, reason };
+    }
+  }
+
   const config = getSmtpConfig();
   if (!config) {
     return {
