@@ -643,9 +643,14 @@ export const sessionRouter = router({
         .limit(1)
         .single();
 
-      const actualStart = firstMsg?.timestamp
+      const sessionStartMs = new Date(session.startedAt).getTime();
+      const firstMsgMs = firstMsg?.timestamp
         ? new Date(firstMsg.timestamp).getTime()
-        : new Date(session.startedAt).getTime();
+        : sessionStartMs;
+      const actualStart =
+        Number.isFinite(sessionStartMs) && sessionStartMs < firstMsgMs
+          ? sessionStartMs
+          : firstMsgMs;
       const now = new Date();
       const duration = Math.round((now.getTime() - actualStart) / 1000);
 

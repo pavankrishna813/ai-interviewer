@@ -1495,7 +1495,7 @@ export function IntervieweeOnboarding({
       <div className="mx-auto w-full max-w-2xl flex-1 space-y-4 px-4 pb-8">
         <CameraCheck done={cameraDone} onDone={() => setCameraDone(true)} allowSkip={!antiCheatingEnabled} sessionId={sessionId} />
         <MicCheck done={micDone} onDone={() => setMicDone(true)} language={language} allowSkip={!antiCheatingEnabled} />
-        <ScreenCheck done={screenDone} onDone={() => setScreenDone(true)} allowSkip={!antiCheatingEnabled} />
+        <ScreenCheck done={screenDone} onDone={() => setScreenDone(true)} allowSkip={false} />
 
         <div className="flex items-center justify-center gap-3 pt-4">
           <Button variant="outline" onClick={() => setStep("info")}>

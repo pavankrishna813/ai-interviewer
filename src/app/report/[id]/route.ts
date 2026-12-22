@@ -58,7 +58,15 @@ export async function GET(
     .eq("sessionId", sessionId)
     .maybeSingle();
 
-  const rawScore = getSessionOverallScore(insights as SessionScoreInsights);
+  const { count: totalQuestions } = await supabaseAdmin
+    .from("questions")
+    .select("id", { count: "exact", head: true })
+    .eq("interviewId", session.interviewId);
+
+  const rawScore = getSessionOverallScore(
+    insights as SessionScoreInsights,
+    totalQuestions,
+  );
 
   // Fetch conversation transcript messages
   const { data: messages } = await supabaseAdmin

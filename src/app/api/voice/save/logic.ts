@@ -136,9 +136,14 @@ export async function handleVoiceSave(
         const firstMessageTimestamp =
           await ops.loadFirstMessageTimestamp(sessionId);
 
-        const actualStart = firstMessageTimestamp
+        const sessionStartMs = new Date(session.startedAt).getTime();
+        const firstMsgMs = firstMessageTimestamp
           ? new Date(firstMessageTimestamp).getTime()
-          : new Date(session.startedAt).getTime();
+          : sessionStartMs;
+        const actualStart =
+          Number.isFinite(sessionStartMs) && sessionStartMs < firstMsgMs
+            ? sessionStartMs
+            : firstMsgMs;
         const now = ops.now();
         const duration = Math.round((now.getTime() - actualStart) / 1000);
 

@@ -206,6 +206,16 @@ const COLUMNS: ColumnDef[] = [
     defaultVisible: true,
   },
   {
+    key: "tokens",
+    label: "Tokens",
+    defaultVisible: true,
+  },
+  {
+    key: "cost",
+    label: "Est. Cost",
+    defaultVisible: true,
+  },
+  {
     key: "started",
     label: "Started",
     sortKey: "started",
@@ -282,9 +292,13 @@ function getSessionBadgeVariant(
 }
 
 function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds) return "-";
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.round(seconds / 60)}m`;
+  if (!seconds || seconds <= 0) return "-";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
 }
 
 function formatDate(date: string | null | undefined): string {
@@ -1293,6 +1307,61 @@ export function CandidateManager({
                       duration: hasSession
                         ? formatDuration(session.totalDurationSeconds)
                         : "-",
+                      tokens: (() => {
+                        const tu = (
+                          session?.insights as {
+                            tokenUsage?: {
+                              promptTokens?: number;
+                              completionTokens?: number;
+                              totalTokens?: number;
+                            };
+                          } | null
+                        )?.tokenUsage;
+                        if (tu?.totalTokens == null) return "-";
+                        return (
+                          <div className="whitespace-nowrap">
+                            <span className="font-medium">
+                              {tu.totalTokens.toLocaleString()}
+                            </span>
+                            <span className="ml-1.5 text-xs text-muted-foreground">
+                              (In: {(tu.promptTokens ?? 0).toLocaleString()} / Out:{" "}
+                              {(tu.completionTokens ?? 0).toLocaleString()})
+                            </span>
+                          </div>
+                        );
+                      })(),
+                      cost: (() => {
+                        if (!hasSession) return "-";
+                        const tu = (
+                          session.insights as {
+                            tokenUsage?: {
+                              promptTokens?: number;
+                              completionTokens?: number;
+                            };
+                          } | null
+                        )?.tokenUsage;
+                        const hasVoice = Boolean(
+                          session.audioRecordingUrl ||
+                            (
+                              session.insights as {
+                                videoRecordingUrl?: string;
+                              } | null
+                            )?.videoRecordingUrl,
+                        );
+                        if (!tu && !hasVoice) return "-";
+                        const usdToInr = 85;
+                        const llmCostInr =
+                          (((tu?.promptTokens ?? 0) * 0.15 +
+                            (tu?.completionTokens ?? 0) * 0.6) /
+                            1_000_000) *
+                          usdToInr;
+                        const voiceMins = hasVoice
+                          ? (session.totalDurationSeconds ?? 0) / 60
+                          : 0;
+                        const voiceCostInr = voiceMins * 2.5;
+                        const totalInr = llmCostInr + voiceCostInr;
+                        return `₹${totalInr.toFixed(2)}`;
+                      })(),
                       started: (
                         <span className="whitespace-nowrap">
                           {hasSession ? formatDate(getStartDate(row)) : "-"}
@@ -1332,10 +1401,11 @@ export function CandidateManager({
                         </Badge>
                       ),
                       recording: (() => {
-                        const videoUrl =
-                          (session?.insights as Record<string, unknown> | null)?.videoRecordingUrl as string | undefined;
+                        const insights = session?.insights as Record<string, unknown> | null;
+                        const videoUrl = insights?.videoRecordingUrl as string | undefined;
+                        const screenUrl = insights?.screenRecordingUrl as string | undefined;
                         const audioUrl = session?.audioRecordingUrl;
-                        if (videoUrl) {
+                        if (videoUrl || screenUrl) {
                           return (
                             <Button
                               variant="outline"

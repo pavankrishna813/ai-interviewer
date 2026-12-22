@@ -242,7 +242,7 @@ export function CandidateImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-2xl w-full overflow-hidden">
         <DialogHeader>
           <DialogTitle>Import Sessions</DialogTitle>
           <DialogDescription>
