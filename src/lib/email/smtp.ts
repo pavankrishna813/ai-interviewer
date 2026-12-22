@@ -61,7 +61,7 @@ export async function sendEmail(params: {
   const sesSecretKey = process.env.SES_SECRET_ACCESS_KEY?.trim();
   const sesRegion = process.env.SES_REGION?.trim() || "us-east-1";
   const from =
-    process.env.SMTP_FROM?.trim() || "Troven AI Interview <no-reply@troven.ai>";
+    process.env.SMTP_FROM?.trim() || "Troven AI Interview <info@thesmartbridge.com>";
 
   if (sesAccessKey && sesSecretKey) {
     try {
